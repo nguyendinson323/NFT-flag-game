@@ -1,0 +1,698 @@
+"""
+Admin API Router.
+"""
+import re
+import random
+import httpx
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, status, Header
+from sqlalchemy.orm import Session
+from sqlalchemy import func
+
+from database import get_db
+from models import (
+    Country, Region, Municipality, Flag, User,
+    FlagInterest, FlagOwnership, Auction, AuctionStatus, OwnershipType, FlagCategory
+)
+from schemas import (
+    AdminStatsResponse, MessageResponse, UserResponse,
+    DemoUserCreate, DemoUserResponse, DemoOwnershipCreate, DemoOwnershipResponse,
+    CoordinateNFTCreate, CoordinateNFTResponse
+)
+from config import settings
+from decimal import Decimal
+
+router = APIRouter(tags=["Admin"])
+
+
+def verify_admin(x_admin_key: Optional[str] = Header(None)):
+    """Verify admin API key for protected endpoints."""
+    if x_admin_key != settings.admin_api_key:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid or missing admin API key"
+        )
+    return True
+
+
+@router.get("/stats", response_model=AdminStatsResponse)
+def get_admin_stats(
+    db: Session = Depends(get_db),
+    _: bool = Depends(verify_admin)
+):
+    """Get overall statistics for the admin panel."""
+    total_countries = db.query(func.count(Country.id)).scalar()
+    total_regions = db.query(func.count(Region.id)).scalar()
+    total_municipalities = db.query(func.count(Municipality.id)).scalar()
+    total_flags = db.query(func.count(Flag.id)).scalar()
+    total_users = db.query(func.count(User.id)).scalar()
+    total_interests = db.query(func.count(FlagInterest.id)).scalar()
+    total_ownerships = db.query(func.count(FlagOwnership.id)).scalar()
+    total_auctions = db.query(func.count(Auction.id)).scalar()
+    active_auctions = db.query(func.count(Auction.id)).filter(
+        Auction.status == AuctionStatus.ACTIVE
+    ).scalar()
+    completed_pairs = db.query(func.count(Flag.id)).filter(
+        Flag.is_pair_complete == True
+    ).scalar()
+
+    return AdminStatsResponse(
+        total_countries=total_countries or 0,
+        total_regions=total_regions or 0,
+        total_municipalities=total_municipalities or 0,
+        total_flags=total_flags or 0,
+        total_users=total_users or 0,
+        total_interests=total_interests or 0,
+        total_ownerships=total_ownerships or 0,
+        total_auctions=total_auctions or 0,
+        active_auctions=active_auctions or 0,
+        completed_pairs=completed_pairs or 0
+    )
+
+
+@router.post("/seed", response_model=MessageResponse)
+def seed_demo_data(
+    db: Session = Depends(get_db),
+    _: bool = Depends(verify_admin)
+):
+    """Seed the database with demo data (only if empty)."""
+    # Check if data already exists
+    existing_countries = db.query(Country).count()
+    if existing_countries > 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Database already has data. Cannot seed."
+        )
+
+    # Import seed function
+    from seed_data import seed_database
+    seed_database(db)
+
+    return MessageResponse(message="Demo data seeded successfully")
+
+
+@router.post("/reset", response_model=MessageResponse)
+def reset_database(
+    db: Session = Depends(get_db),
+    _: bool = Depends(verify_admin)
+):
+    """Reset the database (delete all data). USE WITH CAUTION."""
+    # Delete in correct order to respect foreign keys
+    db.query(FlagInterest).delete()
+    db.query(FlagOwnership).delete()
+    from models import Bid, UserConnection
+    db.query(Bid).delete()
+    db.query(Auction).delete()
+    db.query(UserConnection).delete()
+    db.query(User).delete()
+    db.query(Flag).delete()
+    db.query(Municipality).delete()
+    db.query(Region).delete()
+    db.query(Country).delete()
+    db.commit()
+
+    return MessageResponse(message="Database reset successfully")
+
+
+@router.get("/health")
+def health_check():
+    """Simple health check endpoint."""
+    return {
+        "status": "healthy",
+        "project": settings.project_name,
+        "environment": settings.environment
+    }
+
+
+@router.get("/ipfs-status")
+def ipfs_status(
+    db: Session = Depends(get_db),
+    _: bool = Depends(verify_admin)
+):
+    """Get IPFS upload status for all flags."""
+    total_flags = db.query(func.count(Flag.id)).scalar() or 0
+    flags_with_image = db.query(func.count(Flag.id)).filter(
+        Flag.image_ipfs_hash.isnot(None)
+    ).scalar() or 0
+    flags_with_metadata = db.query(func.count(Flag.id)).filter(
+        Flag.metadata_ipfs_hash.isnot(None)
+    ).scalar() or 0
+
+    return {
+        "total_flags": total_flags,
+        "flags_with_image_hash": flags_with_image,
+        "flags_with_metadata_hash": flags_with_metadata,
+        "flags_pending_upload": total_flags - flags_with_image
+    }
+
+
+@router.patch("/flags/{flag_id}/ipfs")
+def update_flag_ipfs_hashes(
+    flag_id: int,
+    image_ipfs_hash: Optional[str] = None,
+    metadata_ipfs_hash: Optional[str] = None,
+    db: Session = Depends(get_db),
+    _: bool = Depends(verify_admin)
+):
+    """Update IPFS hashes for a specific flag."""
+    flag = db.query(Flag).filter(Flag.id == flag_id).first()
+    if not flag:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Flag with id {flag_id} not found"
+        )
+
+    if image_ipfs_hash:
+        flag.image_ipfs_hash = image_ipfs_hash
+    if metadata_ipfs_hash:
+        flag.metadata_ipfs_hash = metadata_ipfs_hash
+
+    db.commit()
+
+    return {
+        "flag_id": flag_id,
+        "image_ipfs_hash": flag.image_ipfs_hash,
+        "metadata_ipfs_hash": flag.metadata_ipfs_hash,
+        "message": "IPFS hashes updated successfully"
+    }
+
+
+@router.post("/sync-ipfs-from-pinata", response_model=MessageResponse)
+async def sync_ipfs_from_pinata(
+    db: Session = Depends(get_db),
+    _: bool = Depends(verify_admin)
+):
+    """
+    Sync IPFS hashes from Pinata to database flags.
+    Matches files by pattern: {COUNTRY_CODE}_{municipality}_{flag_number}.png
+    """
+    if not settings.pinata_jwt:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Pinata JWT not configured"
+        )
+
+    # Fetch all pinned files from Pinata
+    async with httpx.AsyncClient() as client:
+        response = await client.get(
+            "https://api.pinata.cloud/data/pinList",
+            params={"status": "pinned", "pageLimit": 1000},
+            headers={"Authorization": f"Bearer {settings.pinata_jwt}"},
+            timeout=30.0
+        )
+        if response.status_code != 200:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Failed to fetch from Pinata: {response.text}"
+            )
+        pinata_data = response.json()
+
+    # Build mapping of flag_id -> ipfs_hash for images and metadata
+    # Priority: {COUNTRY}_{city}_{id}.png > flag_{id}.png
+    image_map = {}  # {flag_id: ipfs_hash}
+    image_map_fallback = {}  # {flag_id: ipfs_hash} for flag_{id}.png pattern
+    metadata_map = {}  # {flag_id: ipfs_hash}
+
+    for pin in pinata_data.get("rows", []):
+        name = pin.get("metadata", {}).get("name", "")
+        ipfs_hash = pin.get("ipfs_pin_hash")
+
+        if not name or not ipfs_hash:
+            continue
+
+        # Match PRIMARY image files: {COUNTRY_CODE}_{municipality}_{flag_id}.png
+        # e.g., ITA_siena_064.png, ESP_barcelona_001.png - the number is the flag ID
+        match = re.match(r"^[A-Z]{3}_[a-z]+_(\d+)\.png$", name)
+        if match:
+            flag_id = int(match.group(1))
+            image_map[flag_id] = ipfs_hash
+            continue
+
+        # Match FALLBACK: flag_{id}.png format (lower priority)
+        match = re.match(r"^flag_(\d+)\.png$", name)
+        if match:
+            flag_id = int(match.group(1))
+            image_map_fallback[flag_id] = ipfs_hash
+            continue
+
+        # Match metadata files: flag_{id}_metadata.json
+        match = re.match(r"^flag_(\d+)_metadata\.json$", name)
+        if match:
+            flag_id = int(match.group(1))
+            metadata_map[flag_id] = ipfs_hash
+
+    # Merge fallback into main map (only if not already present)
+    for flag_id, ipfs_hash in image_map_fallback.items():
+        if flag_id not in image_map:
+            image_map[flag_id] = ipfs_hash
+
+    # Get all flags
+    flags = db.query(Flag).all()
+
+    updated_count = 0
+
+    for flag in flags:
+        # Find matching image and metadata by flag ID
+        image_hash = image_map.get(flag.id)
+        metadata_hash = metadata_map.get(flag.id)
+
+        updated = False
+        if image_hash and flag.image_ipfs_hash != image_hash:
+            flag.image_ipfs_hash = image_hash
+            updated = True
+        if metadata_hash and flag.metadata_ipfs_hash != metadata_hash:
+            flag.metadata_ipfs_hash = metadata_hash
+            updated = True
+
+        if updated:
+            updated_count += 1
+
+    db.commit()
+
+    return MessageResponse(
+        message=f"Synced IPFS hashes. Updated {updated_count} flags. "
+                f"Found {len(image_map)} images and {len(metadata_map)} metadata files in Pinata."
+    )
+
+
+# =============================================================================
+# DEMO USER ENDPOINTS
+# =============================================================================
+
+def build_user_response(user: User) -> UserResponse:
+    """Build user response."""
+    return UserResponse(
+        id=user.id,
+        wallet_address=user.wallet_address,
+        username=user.username,
+        reputation_score=user.reputation_score,
+        created_at=user.created_at,
+        flags_owned=len(user.ownerships),
+        followers_count=len(user.followers),
+        following_count=len(user.following)
+    )
+
+
+@router.post("/create-demo-user", response_model=DemoUserResponse)
+def create_demo_user(
+    demo_data: DemoUserCreate = DemoUserCreate(),
+    db: Session = Depends(get_db),
+    _: bool = Depends(verify_admin)
+):
+    """
+    Create a demo user for testing and presentation purposes.
+
+    If a user with the wallet address already exists, returns that user.
+    Otherwise creates a new demo user.
+    """
+    wallet = demo_data.wallet_address.lower()
+
+    # Check if demo user already exists
+    existing_user = db.query(User).filter(User.wallet_address == wallet).first()
+
+    if existing_user:
+        return DemoUserResponse(
+            user=build_user_response(existing_user),
+            message="Demo user already exists",
+            created=False
+        )
+
+    # Create new demo user
+    demo_user = User(
+        wallet_address=wallet,
+        username=demo_data.username,
+        reputation_score=demo_data.reputation_score
+    )
+    db.add(demo_user)
+    db.commit()
+    db.refresh(demo_user)
+
+    return DemoUserResponse(
+        user=build_user_response(demo_user),
+        message="Demo user created successfully",
+        created=True
+    )
+
+
+@router.post("/seed-demo-ownership", response_model=DemoOwnershipResponse)
+def seed_demo_ownership(
+    ownership_data: DemoOwnershipCreate,
+    db: Session = Depends(get_db),
+    _: bool = Depends(verify_admin)
+):
+    """
+    Seed demo user with flag ownerships for testing.
+
+    Assigns ownership of various flags to the specified user.
+    This creates FlagOwnership records and updates flag statuses.
+    """
+    # Verify user exists
+    user = db.query(User).filter(User.id == ownership_data.user_id).first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User with id {ownership_data.user_id} not found"
+        )
+
+    # Map category strings to enums
+    category_map = {
+        "standard": FlagCategory.STANDARD,
+        "plus": FlagCategory.PLUS,
+        "premium": FlagCategory.PREMIUM
+    }
+
+    categories = [
+        category_map.get(cat.lower())
+        for cat in ownership_data.include_categories
+        if cat.lower() in category_map
+    ]
+
+    if not categories:
+        categories = [FlagCategory.STANDARD, FlagCategory.PLUS, FlagCategory.PREMIUM]
+
+    # Get flags that aren't already owned by this user
+    owned_flag_ids = [o.flag_id for o in user.ownerships]
+
+    # Query available flags
+    available_flags = db.query(Flag).filter(
+        Flag.category.in_(categories),
+        ~Flag.id.in_(owned_flag_ids) if owned_flag_ids else True
+    ).limit(ownership_data.flag_count * 2).all()  # Get extra to account for filtering
+
+    if not available_flags:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No available flags found to assign ownership"
+        )
+
+    # Assign ownership to flags
+    flags_owned = []
+    ownerships_created = 0
+
+    for flag in available_flags[:ownership_data.flag_count]:
+        # Create first NFT ownership
+        first_ownership = FlagOwnership(
+            user_id=user.id,
+            flag_id=flag.id,
+            ownership_type=OwnershipType.FIRST,
+            transaction_hash=f"0xDEMO{'0' * 58}{flag.id:04d}"  # Demo transaction hash
+        )
+        db.add(first_ownership)
+        flag.first_nft_status = "claimed"
+        ownerships_created += 1
+
+        # 50% chance to also give second NFT (complete pair)
+        if random.random() > 0.5:
+            second_ownership = FlagOwnership(
+                user_id=user.id,
+                flag_id=flag.id,
+                ownership_type=OwnershipType.SECOND,
+                transaction_hash=f"0xDEMO{'1' * 58}{flag.id:04d}"
+            )
+            db.add(second_ownership)
+            flag.second_nft_status = "purchased"
+            flag.is_pair_complete = True
+            ownerships_created += 1
+
+        flags_owned.append(flag.id)
+
+    db.commit()
+
+    return DemoOwnershipResponse(
+        ownerships_created=ownerships_created,
+        flags_owned=flags_owned,
+        message=f"Successfully assigned ownership of {len(flags_owned)} flags to user {user.username or user.wallet_address}"
+    )
+
+
+@router.get("/demo-user", response_model=DemoUserResponse)
+def get_demo_user(
+    wallet_address: str = "0xdemo000000000000000000000000000000000001",
+    db: Session = Depends(get_db),
+    _: bool = Depends(verify_admin)
+):
+    """
+    Get the demo user by wallet address.
+
+    Returns the demo user details if exists.
+    """
+    wallet = wallet_address.lower()
+    user = db.query(User).filter(User.wallet_address == wallet).first()
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Demo user not found. Create one first with POST /admin/create-demo-user"
+        )
+
+    return DemoUserResponse(
+        user=build_user_response(user),
+        message="Demo user retrieved successfully",
+        created=False
+    )
+
+
+@router.delete("/demo-user", response_model=MessageResponse)
+def delete_demo_user(
+    wallet_address: str = "0xdemo000000000000000000000000000000000001",
+    db: Session = Depends(get_db),
+    _: bool = Depends(verify_admin)
+):
+    """
+    Delete the demo user and all associated data.
+
+    This removes:
+    - All flag ownerships
+    - All flag interests
+    - All bids
+    - All auctions created by demo user
+    - The demo user record
+    """
+    wallet = wallet_address.lower()
+    user = db.query(User).filter(User.wallet_address == wallet).first()
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Demo user not found"
+        )
+
+    # Reset flag statuses for owned flags
+    for ownership in user.ownerships:
+        flag = ownership.flag
+        if ownership.ownership_type == OwnershipType.FIRST:
+            flag.first_nft_status = "available"
+        else:
+            flag.second_nft_status = "available"
+        flag.is_pair_complete = False
+
+    # Delete user (cascades to interests, ownerships, bids)
+    db.delete(user)
+    db.commit()
+
+    return MessageResponse(message=f"Demo user {wallet} deleted successfully")
+
+
+# =============================================================================
+# COORDINATE TO NFT GENERATION
+# =============================================================================
+
+@router.post("/nft-from-coordinates", response_model=CoordinateNFTResponse)
+async def create_nft_from_coordinates(
+    nft_data: CoordinateNFTCreate,
+    db: Session = Depends(get_db),
+    _: bool = Depends(verify_admin)
+):
+    """
+    Generate an NFT from geographic coordinates.
+
+    This endpoint orchestrates the full NFT generation pipeline:
+    1. Validate coordinates and municipality
+    2. Fetch Street View image from Google
+    3. Transform image to flag style using Replicate AI
+    4. Upload image to IPFS via Pinata
+    5. Generate and upload metadata to IPFS
+    6. Calculate SHA-256 hash for integrity verification
+    7. Create Flag record in database
+
+    Args:
+        nft_data: Coordinate and flag configuration
+
+    Returns:
+        CoordinateNFTResponse with created flag details
+    """
+    # Import services (lazy import to avoid circular dependencies)
+    from services.google_maps import get_street_view_image, StreetViewError
+    from services.ai import transform_to_flag_style, AIGenerationError
+    from services.ipfs import upload_image, upload_metadata, generate_metadata, calculate_content_hash, IPFSError
+
+    # Step 1: Validate municipality exists
+    municipality = db.query(Municipality).filter(Municipality.id == nft_data.municipality_id).first()
+    if not municipality:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Municipality with id {nft_data.municipality_id} not found"
+        )
+
+    # Get region and country for metadata
+    region = municipality.region
+    country = region.country
+
+    # Step 2: Generate flag name
+    coordinates_str = f"{nft_data.latitude:.6f}, {nft_data.longitude:.6f}"
+    flag_name = nft_data.custom_name or f"{municipality.name} {nft_data.location_type} ({coordinates_str})"
+
+    # Check if flag with same name already exists
+    existing_flag = db.query(Flag).filter(Flag.name == flag_name).first()
+    if existing_flag:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Flag with name '{flag_name}' already exists"
+        )
+
+    try:
+        # Step 3: Fetch Street View image
+        try:
+            street_view_image = await get_street_view_image(
+                latitude=nft_data.latitude,
+                longitude=nft_data.longitude,
+                heading=nft_data.heading
+            )
+        except StreetViewError as e:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Could not fetch Street View image: {str(e)}"
+            )
+
+        # Step 4: Transform to flag style using AI
+        try:
+            flag_image = await transform_to_flag_style(
+                image_bytes=street_view_image,
+                prompt=nft_data.custom_prompt
+            )
+        except AIGenerationError as e:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"AI transformation failed: {str(e)}"
+            )
+
+        # Step 5: Upload image to IPFS
+        try:
+            image_ipfs_hash = await upload_image(
+                image_bytes=flag_image,
+                name=f"flag_{municipality.name}_{nft_data.location_type}",
+                metadata={
+                    "municipality": municipality.name,
+                    "location_type": nft_data.location_type,
+                    "coordinates": coordinates_str
+                }
+            )
+        except IPFSError as e:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Failed to upload image to IPFS: {str(e)}"
+            )
+
+        # Step 6: Generate and upload metadata
+        # Determine price based on category
+        category_prices = {
+            FlagCategory.STANDARD: settings.default_standard_price,
+            FlagCategory.PLUS: settings.default_plus_price,
+            FlagCategory.PREMIUM: settings.default_premium_price
+        }
+        price = Decimal(str(category_prices.get(nft_data.category, settings.default_standard_price)))
+
+        # Create flag record first to get ID
+        flag = Flag(
+            municipality_id=nft_data.municipality_id,
+            name=flag_name,
+            location_type=nft_data.location_type,
+            category=nft_data.category,
+            nfts_required=nft_data.nfts_required,
+            image_ipfs_hash=image_ipfs_hash,
+            price=price
+        )
+        db.add(flag)
+        db.flush()  # Get the ID without committing
+
+        # Generate metadata
+        metadata = generate_metadata(
+            flag_name=flag_name,
+            location_type=nft_data.location_type,
+            category=nft_data.category.value,
+            nfts_required=nft_data.nfts_required,
+            coordinates=coordinates_str,
+            image_ipfs_hash=image_ipfs_hash,
+            country_name=country.name,
+            region_name=region.name,
+            municipality_name=municipality.name,
+            flag_id=flag.id
+        )
+
+        # Calculate SHA-256 hash of metadata for integrity verification
+        metadata_hash = calculate_content_hash(metadata)
+
+        try:
+            metadata_ipfs_hash = await upload_metadata(
+                metadata=metadata,
+                name=f"flag_{flag.id}_metadata"
+            )
+        except IPFSError as e:
+            # Rollback the flag creation
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Failed to upload metadata to IPFS: {str(e)}"
+            )
+
+        # Step 7: Update flag with metadata hashes
+        flag.metadata_ipfs_hash = metadata_ipfs_hash
+        flag.metadata_hash = metadata_hash
+        db.commit()
+        db.refresh(flag)
+
+        return CoordinateNFTResponse(
+            flag_id=flag.id,
+            flag_name=flag.name,
+            image_ipfs_hash=image_ipfs_hash,
+            metadata_ipfs_hash=metadata_ipfs_hash,
+            metadata_hash=metadata_hash,
+            coordinates=coordinates_str,
+            message=f"Successfully created NFT flag '{flag_name}' from coordinates"
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Unexpected error during NFT generation: {str(e)}"
+        )
+
+
+@router.post("/check-street-view", response_model=MessageResponse)
+async def check_street_view_availability(
+    latitude: float,
+    longitude: float,
+    _: bool = Depends(verify_admin)
+):
+    """
+    Check if Street View imagery is available at the given coordinates.
+
+    Useful for validating coordinates before attempting full NFT generation.
+    """
+    from services.google_maps import check_street_view_availability as check_sv
+
+    is_available, metadata = await check_sv(latitude, longitude)
+
+    if is_available:
+        return MessageResponse(
+            message=f"Street View imagery is available at ({latitude}, {longitude})"
+        )
+    else:
+        error_msg = metadata.get("error", "No imagery available")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Street View not available: {error_msg}"
+        )
