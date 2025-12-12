@@ -75,14 +75,15 @@ const FlagDetail = () => {
   }, [dispatch, flag, address]);
 
   // MATCHING GAME: Determine if flag is revealed to current user
+  // A flag is revealed ONLY if the current user:
+  // 1. Has shown interest in this flag, OR
+  // 2. Owns any NFT of this flag
+  // Note: Even completed pairs stay hidden to users who haven't interacted
   const isRevealed = (() => {
     if (!flag) return false;
 
     // If no wallet connected, nothing is revealed
     if (!address) return false;
-
-    // If pair is complete, everyone can see it
-    if (flag.is_pair_complete) return true;
 
     // If user has shown interest
     const hasInterest = flag.interests?.some(

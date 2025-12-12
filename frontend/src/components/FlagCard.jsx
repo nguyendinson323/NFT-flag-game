@@ -26,18 +26,15 @@ const FlagCard = ({ flag, showMunicipality = false, index = 0 }) => {
   const totalPrice = parseFloat(flag.price) * nftsRequired;
 
   // MATCHING GAME: Check if current user has claimed/revealed this flag
-  // A flag is revealed if:
-  // 1. User owns the first NFT, OR
-  // 2. User owns the second NFT, OR
-  // 3. The flag pair is complete (anyone can see it)
+  // A flag is revealed ONLY if the current user:
+  // 1. Has shown interest in this flag, OR
+  // 2. Owns any NFT of this flag
+  // Note: Even completed pairs stay hidden to users who haven't interacted
   const isRevealed = (() => {
     // If no wallet connected, nothing is revealed
     if (!userAddress) return false;
 
-    // If pair is complete, everyone can see it
-    if (flag.is_pair_complete) return true;
-
-    // If user has shown interest, they can see the card (to encourage claiming)
+    // If user has shown interest, they can see the card
     const hasInterest = flag.interests?.some(
       i => i.user?.wallet_address?.toLowerCase() === userAddress?.toLowerCase()
     );
