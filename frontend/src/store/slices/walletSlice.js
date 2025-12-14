@@ -1,7 +1,8 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import {
-  isMetaMaskInstalled,
+  isWalletInstalled,
   connectWallet as web3Connect,
+  disconnectWallet as web3Disconnect,
   getCurrentAddress,
   onAccountsChanged,
   onChainChanged,
@@ -12,12 +13,12 @@ import { createOrGetUser } from '../../services/api';
 // Async thunks
 export const connectWallet = createAsyncThunk(
   'wallet/connect',
-  async (_, { rejectWithValue }) => {
+  async (walletType = null, { rejectWithValue }) => {
     try {
-      if (!isMetaMaskInstalled()) {
-        throw new Error('Please install MetaMask to use this application');
+      if (!isWalletInstalled()) {
+        throw new Error('Please install a Web3 wallet to use this application');
       }
-      const result = await web3Connect();
+      const result = await web3Connect(walletType);
 
       // Create or get user from backend
       let user = null;
@@ -30,6 +31,7 @@ export const connectWallet = createAsyncThunk(
       return {
         address: result.address,
         balance: result.balance,
+        walletType: result.walletType,
         user,
       };
     } catch (error) {
@@ -42,7 +44,7 @@ export const checkConnection = createAsyncThunk(
   'wallet/checkConnection',
   async (_, { dispatch, rejectWithValue }) => {
     try {
-      if (isMetaMaskInstalled()) {
+      if (isWalletInstalled()) {
         const currentAddress = await getCurrentAddress();
         if (currentAddress) {
           return dispatch(connectWallet()).unwrap();
@@ -60,7 +62,7 @@ export const refreshBalance = createAsyncThunk(
   async (_, { getState, rejectWithValue }) => {
     try {
       const { address } = getState().wallet;
-      if (address && isMetaMaskInstalled()) {
+      if (address && isWalletInstalled()) {
         const result = await web3Connect();
         return result.balance;
       }
@@ -74,6 +76,7 @@ export const refreshBalance = createAsyncThunk(
 const initialState = {
   address: null,
   balance: null,
+  walletType: null,
   user: null,
   isConnecting: false,
   isConnected: false,
@@ -86,8 +89,10 @@ const walletSlice = createSlice({
   initialState,
   reducers: {
     disconnect: (state) => {
+      web3Disconnect();
       state.address = null;
       state.balance = null;
+      state.walletType = null;
       state.user = null;
       state.isConnected = false;
       state.error = null;
@@ -114,6 +119,7 @@ const walletSlice = createSlice({
         state.isConnected = true;
         state.address = action.payload.address;
         state.balance = action.payload.balance;
+        state.walletType = action.payload.walletType;
         state.user = action.payload.user;
       })
       .addCase(connectWallet.rejected, (state, action) => {

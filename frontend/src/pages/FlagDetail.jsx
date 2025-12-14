@@ -174,6 +174,11 @@ const FlagDetail = () => {
 
   const hasUserInterest = flag.interests?.some(i => i.user?.wallet_address?.toLowerCase() === address?.toLowerCase());
 
+  // Check if current user owns the first NFT
+  const userOwnsFirstNFT = flag.ownerships?.some(
+    o => o.user?.wallet_address?.toLowerCase() === address?.toLowerCase() && o.ownership_type === 'FIRST'
+  );
+
   // MULTI-NFT: Calculate total prices
   const basePricePerNft = parseFloat(flag.price);
   const totalBasePrice = basePricePerNft * nftsRequired;
@@ -545,7 +550,8 @@ const FlagDetail = () => {
           >
             {!flag.is_pair_complete && (
               <>
-                {flag.first_nft_status === 'available' && (
+                {/* Show Claim First NFT button if user hasn't claimed it yet */}
+                {!userOwnsFirstNFT && (
                   <>
                     {!hasUserInterest && (
                       <button
@@ -569,7 +575,8 @@ const FlagDetail = () => {
                     </button>
                   </>
                 )}
-                {flag.first_nft_status === 'claimed' && flag.second_nft_status === 'available' && (
+                {/* Show Purchase Second NFT button only if user owns first NFT AND second NFT is available globally */}
+                {userOwnsFirstNFT && flag.second_nft_status === 'available' && (
                   <button
                     onClick={handlePurchaseSecond}
                     disabled={isActionLoading}

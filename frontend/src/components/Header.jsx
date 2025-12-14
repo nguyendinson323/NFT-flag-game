@@ -1,22 +1,54 @@
 /**
  * Header Component with navigation and wallet connection
  * Refactored to use useNavigate instead of Link
+ * Supports multiple wallets: MetaMask, Phantom, etc.
  */
+import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import { connectWallet, disconnect, selectWallet } from '../store/slices/walletSlice';
+import { getAvailableWallets } from '../services/web3';
 import config from '../config';
 
 const Header = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const dispatch = useDispatch();
-  const { address, balance, isConnected, isConnecting, isMetaMaskInstalled } = useSelector(selectWallet);
+  const { address, balance, isConnected, isConnecting, isMetaMaskInstalled, walletType } = useSelector(selectWallet);
+
+  const [showWalletSelector, setShowWalletSelector] = useState(false);
+  const [availableWallets, setAvailableWallets] = useState([]);
+
+  useEffect(() => {
+    setAvailableWallets(getAvailableWallets());
+  }, []);
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (showWalletSelector && !event.target.closest('.wallet-selector-container')) {
+        setShowWalletSelector(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showWalletSelector]);
 
   const isActive = (path) => location.pathname === path;
 
-  const handleConnect = () => dispatch(connectWallet());
-  const handleDisconnect = () => dispatch(disconnect());
+  const handleConnect = (selectedWalletType = null) => {
+    dispatch(connectWallet(selectedWalletType));
+    setShowWalletSelector(false);
+  };
+
+  const handleDisconnect = () => {
+    dispatch(disconnect());
+  };
+
+  const toggleWalletSelector = () => {
+    setShowWalletSelector(!showWalletSelector);
+  };
 
   const handleNavigation = (path) => {
     navigate(path);
@@ -76,24 +108,34 @@ const Header = () => {
           </nav>
 
           {/* Wallet Section */}
-          <div className="flex items-center gap-3">
-            {!isMetaMaskInstalled ? (
+          <div className="flex items-center gap-3 relative wallet-selector-container">
+            {availableWallets.length === 0 ? (
               <button
                 onClick={() => handleExternalLink('https://metamask.io/download/')}
                 className="btn btn-primary text-sm py-2"
               >
-                Install MetaMask
+                Install Wallet
               </button>
             ) : isConnected ? (
               <div className="flex items-center gap-3">
                 <div className="hidden sm:flex flex-col items-end">
-                  <span className="text-primary font-medium text-sm">
-                    {parseFloat(balance).toFixed(4)} MATIC
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs">{getWalletIcon(walletType)}</span>
+                    <span className="text-primary font-medium text-sm">
+                      {parseFloat(balance).toFixed(4)} MATIC
+                    </span>
+                  </div>
                   <span className="text-gray-400 text-xs">
                     {config.truncateAddress(address)}
                   </span>
                 </div>
+                <button
+                  onClick={toggleWalletSelector}
+                  className="px-3 py-2 text-sm bg-gray-800 text-gray-300 rounded-[3px] hover:bg-gray-700 transition-colors"
+                  title="Switch Wallet"
+                >
+                  Switch
+                </button>
                 <button
                   onClick={handleDisconnect}
                   className="px-4 py-2 text-sm bg-red-600/20 text-red-400 rounded-[3px] hover:bg-red-600/30 transition-colors"
@@ -103,12 +145,51 @@ const Header = () => {
               </div>
             ) : (
               <button
-                onClick={handleConnect}
+                onClick={toggleWalletSelector}
                 disabled={isConnecting}
                 className="btn btn-primary text-sm py-2"
               >
                 {isConnecting ? 'Connecting...' : 'Connect Wallet'}
               </button>
+            )}
+
+            {/* Wallet Selector Dropdown */}
+            {showWalletSelector && (
+              <div className="absolute top-full right-0 mt-2 w-64 bg-dark-darker border border-gray-700 rounded-[3px] shadow-xl z-50">
+                <div className="p-2">
+                  <div className="text-gray-400 text-xs uppercase font-semibold px-3 py-2">
+                    Select Wallet
+                  </div>
+                  {availableWallets.map((wallet) => (
+                    <button
+                      key={wallet.type}
+                      onClick={() => handleConnect(wallet.type)}
+                      className="w-full px-3 py-3 flex items-center gap-3 hover:bg-gray-800 rounded-[3px] transition-colors text-left"
+                    >
+                      <span className="text-2xl">{wallet.icon}</span>
+                      <div className="flex-1">
+                        <div className="text-white font-medium">{wallet.name}</div>
+                        {walletType === wallet.type && isConnected && (
+                          <div className="text-green-400 text-xs">Connected</div>
+                        )}
+                      </div>
+                      {walletType === wallet.type && isConnected && (
+                        <svg className="w-5 h-5 text-green-400" fill="currentColor" viewBox="0 0 20 20">
+                          <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                        </svg>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <div className="border-t border-gray-700 p-2">
+                  <button
+                    onClick={() => setShowWalletSelector(false)}
+                    className="w-full px-3 py-2 text-sm text-gray-400 hover:text-white transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         </div>
@@ -123,6 +204,16 @@ const Header = () => {
       </nav>
     </header>
   );
+};
+
+const getWalletIcon = (walletType) => {
+  const icons = {
+    metamask: '🦊',
+    phantom: '👻',
+    coinbase: '🔵',
+    unknown: '🔗',
+  };
+  return icons[walletType] || '💼';
 };
 
 const NavButton = ({ path, active, onClick, children }) => (

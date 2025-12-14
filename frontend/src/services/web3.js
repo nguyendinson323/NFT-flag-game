@@ -1,43 +1,195 @@
 /**
  * Web3 Service for blockchain interactions
+ * Supports multiple wallets: MetaMask, Phantom, and other EIP-1193 compatible wallets
  */
 import { ethers } from 'ethers';
 import config from '../config';
 import MunicipalFlagNFTABI from '../contracts/MunicipalFlagNFT.json';
 
 // =============================================================================
-// WALLET CONNECTION
+// WALLET DETECTION
 // =============================================================================
 
 /**
- * Check if MetaMask is installed
+ * Wallet types enum
+ */
+export const WalletType = {
+  METAMASK: 'metamask',
+  PHANTOM: 'phantom',
+  COINBASE: 'coinbase',
+  UNKNOWN: 'unknown',
+};
+
+/**
+ * Get available wallet providers
+ */
+export const getAvailableWallets = () => {
+  const wallets = [];
+
+  if (typeof window === 'undefined') return wallets;
+
+  // Check for MetaMask first
+  // When both wallets are installed, window.ethereum is usually MetaMask
+  // We need to check for the REAL MetaMask provider
+  if (window.ethereum) {
+    // Check if it's MetaMask (and not Phantom masquerading as MetaMask)
+    const isRealMetaMask = window.ethereum.isMetaMask && !window.ethereum.isPhantom;
+
+    // Handle multiple providers (EIP-6963 or legacy)
+    if (window.ethereum.providers?.length > 0) {
+      // Multiple providers detected
+      const metamaskProvider = window.ethereum.providers.find(p => p.isMetaMask && !p.isPhantom);
+      if (metamaskProvider) {
+        wallets.push({
+          type: WalletType.METAMASK,
+          name: 'MetaMask',
+          icon: '🦊',
+          provider: metamaskProvider,
+        });
+      }
+    } else if (isRealMetaMask) {
+      // Single MetaMask provider
+      wallets.push({
+        type: WalletType.METAMASK,
+        name: 'MetaMask',
+        icon: '🦊',
+        provider: window.ethereum,
+      });
+    }
+  }
+
+  // Check for Phantom (has dedicated namespace)
+  if (window.phantom?.ethereum) {
+    wallets.push({
+      type: WalletType.PHANTOM,
+      name: 'Phantom',
+      icon: '👻',
+      provider: window.phantom.ethereum,
+    });
+  }
+
+  // Check Coinbase Wallet
+  if (window.ethereum?.isCoinbaseWallet) {
+    wallets.push({
+      type: WalletType.COINBASE,
+      name: 'Coinbase Wallet',
+      icon: '🔵',
+      provider: window.ethereum,
+    });
+  }
+
+  // If no specific wallets found but ethereum exists
+  if (wallets.length === 0 && window.ethereum) {
+    wallets.push({
+      type: WalletType.UNKNOWN,
+      name: 'Browser Wallet',
+      icon: '🔗',
+      provider: window.ethereum,
+    });
+  }
+
+  return wallets;
+};
+
+/**
+ * Check if any wallet is installed
+ */
+export const isWalletInstalled = () => {
+  return getAvailableWallets().length > 0;
+};
+
+/**
+ * Check if MetaMask is installed (legacy support)
  */
 export const isMetaMaskInstalled = () => {
   return typeof window !== 'undefined' && typeof window.ethereum !== 'undefined';
 };
 
+// Store the currently selected provider
+let currentProvider = null;
+let currentWalletType = null;
+
 /**
- * Get the current provider
+ * Set the active wallet provider
  */
-export const getProvider = () => {
-  if (!isMetaMaskInstalled()) {
-    throw new Error('MetaMask is not installed');
+export const setActiveWallet = (walletType) => {
+  const wallets = getAvailableWallets();
+  const wallet = wallets.find(w => w.type === walletType);
+
+  if (wallet) {
+    currentProvider = wallet.provider;
+    currentWalletType = wallet.type;
+    return wallet;
   }
-  return new ethers.BrowserProvider(window.ethereum);
+
+  // Default to first available wallet
+  if (wallets.length > 0) {
+    currentProvider = wallets[0].provider;
+    currentWalletType = wallets[0].type;
+    return wallets[0];
+  }
+
+  return null;
 };
 
 /**
- * Connect to MetaMask and get signer
+ * Get current wallet type
  */
-export const connectWallet = async () => {
-  if (!isMetaMaskInstalled()) {
-    throw new Error('Please install MetaMask to use this application');
+export const getCurrentWalletType = () => currentWalletType;
+
+/**
+ * Get the active provider
+ */
+export const getActiveProvider = () => {
+  if (currentProvider) return currentProvider;
+
+  // Default to MetaMask or first available
+  const wallets = getAvailableWallets();
+  if (wallets.length > 0) {
+    currentProvider = wallets[0].provider;
+    currentWalletType = wallets[0].type;
+    return currentProvider;
   }
 
-  const provider = getProvider();
+  return window.ethereum;
+};
 
-  // Request account access
-  const accounts = await window.ethereum.request({
+// =============================================================================
+// WALLET CONNECTION
+// =============================================================================
+
+/**
+ * Get the current provider (ethers.js)
+ */
+export const getProvider = () => {
+  const provider = getActiveProvider();
+  if (!provider) {
+    throw new Error('No wallet installed');
+  }
+  return new ethers.BrowserProvider(provider);
+};
+
+/**
+ * Connect to selected wallet and get signer
+ */
+export const connectWallet = async (walletType = null) => {
+  // Set active wallet if specified
+  if (walletType) {
+    const selectedWallet = setActiveWallet(walletType);
+    if (!selectedWallet) {
+      throw new Error(`Wallet type ${walletType} not found`);
+    }
+  }
+
+  const provider = getActiveProvider();
+
+  if (!provider) {
+    throw new Error('Please install a Web3 wallet to use this application');
+  }
+
+  // CRITICAL: Request fresh account access from the selected provider
+  // This ensures we get the account from the correct wallet
+  const accounts = await provider.request({
     method: 'eth_requestAccounts',
   });
 
@@ -45,20 +197,31 @@ export const connectWallet = async () => {
     throw new Error('No accounts found');
   }
 
+  // Create ethers provider from the selected wallet provider
+  const ethersProvider = new ethers.BrowserProvider(provider);
+
   // Get signer
-  const signer = await provider.getSigner();
+  const signer = await ethersProvider.getSigner();
   const address = await signer.getAddress();
 
   // Check and switch network if needed
   await ensureCorrectNetwork();
 
   // Get balance
-  const balance = await provider.getBalance(address);
+  const balance = await ethersProvider.getBalance(address);
+
+  // Get current network for logging
+  const network = await ethersProvider.getNetwork();
+
+  console.log(`Connected to ${currentWalletType}: ${address}`);
+  console.log(`Network: ${network.name} (Chain ID: ${network.chainId})`);
+  console.log(`Balance: ${ethers.formatEther(balance)} MATIC`);
 
   return {
     signer,
     address,
     balance: ethers.formatEther(balance),
+    walletType: currentWalletType,
   };
 };
 
@@ -66,22 +229,23 @@ export const connectWallet = async () => {
  * Ensure connected to correct network
  */
 export const ensureCorrectNetwork = async () => {
-  if (!isMetaMaskInstalled()) return;
+  const provider = getActiveProvider();
+  if (!provider) return;
 
-  const chainId = await window.ethereum.request({ method: 'eth_chainId' });
+  const chainId = await provider.request({ method: 'eth_chainId' });
   const targetChainId = config.networkConfig.chainId;
 
   if (chainId !== targetChainId) {
     try {
       // Try to switch to the correct network
-      await window.ethereum.request({
+      await provider.request({
         method: 'wallet_switchEthereumChain',
         params: [{ chainId: targetChainId }],
       });
     } catch (switchError) {
       // Network doesn't exist, add it
       if (switchError.code === 4902) {
-        await window.ethereum.request({
+        await provider.request({
           method: 'wallet_addEthereumChain',
           params: [config.networkConfig],
         });
@@ -96,9 +260,10 @@ export const ensureCorrectNetwork = async () => {
  * Get current connected address
  */
 export const getCurrentAddress = async () => {
-  if (!isMetaMaskInstalled()) return null;
+  const provider = getActiveProvider();
+  if (!provider) return null;
 
-  const accounts = await window.ethereum.request({ method: 'eth_accounts' });
+  const accounts = await provider.request({ method: 'eth_accounts' });
   return accounts[0] || null;
 };
 
@@ -106,8 +271,9 @@ export const getCurrentAddress = async () => {
  * Listen for account changes
  */
 export const onAccountsChanged = (callback) => {
-  if (isMetaMaskInstalled()) {
-    window.ethereum.on('accountsChanged', callback);
+  const provider = getActiveProvider();
+  if (provider) {
+    provider.on('accountsChanged', callback);
   }
 };
 
@@ -115,8 +281,9 @@ export const onAccountsChanged = (callback) => {
  * Listen for network changes
  */
 export const onChainChanged = (callback) => {
-  if (isMetaMaskInstalled()) {
-    window.ethereum.on('chainChanged', callback);
+  const provider = getActiveProvider();
+  if (provider) {
+    provider.on('chainChanged', callback);
   }
 };
 
@@ -124,10 +291,19 @@ export const onChainChanged = (callback) => {
  * Remove event listeners
  */
 export const removeListeners = () => {
-  if (isMetaMaskInstalled()) {
-    window.ethereum.removeAllListeners('accountsChanged');
-    window.ethereum.removeAllListeners('chainChanged');
+  const provider = getActiveProvider();
+  if (provider) {
+    provider.removeAllListeners?.('accountsChanged');
+    provider.removeAllListeners?.('chainChanged');
   }
+};
+
+/**
+ * Disconnect wallet (clear state)
+ */
+export const disconnectWallet = () => {
+  currentProvider = null;
+  currentWalletType = null;
 };
 
 // =============================================================================
@@ -158,7 +334,27 @@ export const getContract = async (signerOrProvider = null) => {
  * Get contract with signer for write operations
  */
 export const getContractWithSigner = async () => {
-  const { signer } = await connectWallet();
+  const provider = getActiveProvider();
+
+  if (!provider) {
+    throw new Error('No wallet connected. Please connect your wallet first.');
+  }
+
+  // Ensure we're on the correct network before making contract calls
+  await ensureCorrectNetwork();
+
+  // Get the current signer without reconnecting
+  const ethersProvider = new ethers.BrowserProvider(provider);
+  const signer = await ethersProvider.getSigner();
+
+  // Verify network is correct
+  const network = await ethersProvider.getNetwork();
+  const expectedChainId = BigInt(config.networkConfig.chainId);
+
+  if (network.chainId !== expectedChainId) {
+    throw new Error(`Wrong network. Please switch to ${config.networkConfig.chainName}`);
+  }
+
   return getContract(signer);
 };
 
@@ -166,37 +362,99 @@ export const getContractWithSigner = async () => {
  * Claim first NFT (free)
  */
 export const claimFirstNFT = async (flagId) => {
-  const contract = await getContractWithSigner();
+  try {
+    const contract = await getContractWithSigner();
 
-  const tx = await contract.claimFirstNFT(flagId);
-  const receipt = await tx.wait();
+    console.log(`Attempting to claim flagId ${flagId} with contract at ${config.contractAddress}`);
 
-  // Get token ID from event
-  const event = receipt.logs.find(
-    (log) => log.topics[0] === ethers.id('FirstNFTClaimed(uint256,uint256,address)')
-  );
+    const tx = await contract.claimFirstNFT(flagId);
+    const receipt = await tx.wait();
 
-  return {
-    transactionHash: receipt.hash,
-    tokenId: event ? parseInt(event.topics[2], 16) : null,
-  };
+    // Get token ID from event
+    const event = receipt.logs.find(
+      (log) => log.topics[0] === ethers.id('FirstNFTClaimed(uint256,uint256,address)')
+    );
+
+    return {
+      transactionHash: receipt.hash,
+      tokenId: event ? parseInt(event.topics[2], 16) : null,
+    };
+  } catch (error) {
+    console.error('Error claiming NFT:', error);
+
+    // Provide user-friendly error messages
+    if (error.message?.includes('Wrong network')) {
+      throw new Error('Please switch to Polygon Amoy Testnet in your wallet');
+    }
+    if (error.code === 'CALL_EXCEPTION') {
+      throw new Error('This flag has already been claimed or does not exist');
+    }
+    if (error.message?.includes('user rejected')) {
+      throw new Error('Transaction was rejected');
+    }
+
+    throw error;
+  }
 };
 
 /**
  * Purchase second NFT
  */
 export const purchaseSecondNFT = async (flagId, price) => {
-  const contract = await getContractWithSigner();
+  try {
+    const contract = await getContractWithSigner();
 
-  // Convert price to wei
-  const priceWei = ethers.parseEther(price.toString());
+    // Convert price to wei
+    const priceWei = ethers.parseEther(price.toString());
 
-  const tx = await contract.purchaseSecondNFT(flagId, { value: priceWei });
-  const receipt = await tx.wait();
+    console.log(`Attempting to purchase second NFT for flagId ${flagId} with ${price} MATIC`);
 
-  return {
-    transactionHash: receipt.hash,
-  };
+    const tx = await contract.purchaseSecondNFT(flagId, { value: priceWei });
+    const receipt = await tx.wait();
+
+    return {
+      transactionHash: receipt.hash,
+    };
+  } catch (error) {
+    console.error('Error purchasing NFT:', error);
+
+    // Decode custom contract errors
+    const errorData = error.data || error.error?.data?.data;
+
+    // Provide user-friendly error messages
+    if (error.message?.includes('Wrong network')) {
+      throw new Error('Please switch to Polygon Amoy Testnet in your wallet');
+    }
+
+    // Check for specific contract errors
+    if (errorData?.startsWith('0x9e9538b3')) {
+      throw new Error('You must claim the FREE first NFT before purchasing the second NFT');
+    }
+    if (errorData?.startsWith('0x')) {
+      // Other custom errors
+      if (error.message?.includes('FirstNFTNotClaimed')) {
+        throw new Error('You must claim the FREE first NFT before purchasing the second NFT');
+      }
+      if (error.message?.includes('SecondNFTAlreadyPurchased')) {
+        throw new Error('The second NFT for this flag has already been purchased');
+      }
+      if (error.message?.includes('InsufficientPayment')) {
+        throw new Error('Insufficient payment amount');
+      }
+    }
+
+    if (error.code === 'CALL_EXCEPTION') {
+      throw new Error('Transaction would fail. Please check if the first NFT has been claimed.');
+    }
+    if (error.message?.includes('user rejected')) {
+      throw new Error('Transaction was rejected');
+    }
+    if (error.message?.includes('insufficient funds')) {
+      throw new Error('Insufficient MATIC balance to complete purchase');
+    }
+
+    throw error;
+  }
 };
 
 /**
@@ -277,8 +535,14 @@ export const getTokenURI = async (tokenId) => {
 };
 
 export default {
+  WalletType,
+  getAvailableWallets,
+  isWalletInstalled,
   isMetaMaskInstalled,
+  setActiveWallet,
+  getCurrentWalletType,
   connectWallet,
+  disconnectWallet,
   getCurrentAddress,
   ensureCorrectNetwork,
   onAccountsChanged,

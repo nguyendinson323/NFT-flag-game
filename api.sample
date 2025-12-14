@@ -1,0 +1,35 @@
+https://serpapi.com/search.json?engine=google_maps&q=Coffee&ll=@40.7455096,-74.0083012,14z
+
+require "serpapi" 
+
+client = SerpApi::Client.new(
+  engine: "google_maps",
+  q: "Coffee",
+  ll: "@40.7455096,-74.0083012,14z",
+  api_key: "a69de405a68473728218e6ff0f32cfec4029ac99e5ec4299090fbd60d9f06dab"
+)
+
+results = client.search
+
+from serpapi import GoogleSearch
+
+params = {
+  "engine": "google_maps",
+  "q": "Coffee",
+  "ll": "@40.7455096,-74.0083012,14z",
+  "api_key": "a69de405a68473728218e6ff0f32cfec4029ac99e5ec4299090fbd60d9f06dab"
+}
+
+search = GoogleSearch(params)
+results = search.get_dict()
+
+const { getJson } = require("serpapi");
+
+getJson({
+  engine: "google_maps",
+  q: "Coffee",
+  ll: "@40.7455096,-74.0083012,14z",
+  api_key: "a69de405a68473728218e6ff0f32cfec4029ac99e5ec4299090fbd60d9f06dab"
+}, (json) => {
+  console.log(json);
+});
