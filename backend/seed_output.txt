@@ -1,0 +1,38 @@
+2025-12-14 11:14:31,373 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2025-12-14 11:14:31,374 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("countries")
+2025-12-14 11:14:31,374 INFO sqlalchemy.engine.Engine [raw sql] ()
+2025-12-14 11:14:31,374 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("regions")
+2025-12-14 11:14:31,374 INFO sqlalchemy.engine.Engine [raw sql] ()
+2025-12-14 11:14:31,374 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("municipalities")
+2025-12-14 11:14:31,374 INFO sqlalchemy.engine.Engine [raw sql] ()
+2025-12-14 11:14:31,374 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("flags")
+2025-12-14 11:14:31,376 INFO sqlalchemy.engine.Engine [raw sql] ()
+2025-12-14 11:14:31,376 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("users")
+2025-12-14 11:14:31,376 INFO sqlalchemy.engine.Engine [raw sql] ()
+2025-12-14 11:14:31,376 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("flag_interests")
+2025-12-14 11:14:31,376 INFO sqlalchemy.engine.Engine [raw sql] ()
+2025-12-14 11:14:31,376 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("flag_ownerships")
+2025-12-14 11:14:31,376 INFO sqlalchemy.engine.Engine [raw sql] ()
+2025-12-14 11:14:31,376 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("user_connections")
+2025-12-14 11:14:31,376 INFO sqlalchemy.engine.Engine [raw sql] ()
+2025-12-14 11:14:31,376 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("auctions")
+2025-12-14 11:14:31,376 INFO sqlalchemy.engine.Engine [raw sql] ()
+2025-12-14 11:14:31,376 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("bids")
+2025-12-14 11:14:31,377 INFO sqlalchemy.engine.Engine [raw sql] ()
+2025-12-14 11:14:31,377 INFO sqlalchemy.engine.Engine COMMIT
+Database tables created successfully!
+2025-12-14 11:14:31,392 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2025-12-14 11:14:31,394 INFO sqlalchemy.engine.Engine SELECT count(*) AS count_1 
+FROM (SELECT countries.id AS countries_id, countries.name AS countries_name, countries.code AS countries_code, countries.is_visible AS countries_is_visible, countries.created_at AS countries_created_at, countries.updated_at AS countries_updated_at 
+FROM countries) AS anon_1
+2025-12-14 11:14:31,394 INFO sqlalchemy.engine.Engine [generated in 0.00009s] ()
+2025-12-14 11:14:31,394 INFO sqlalchemy.engine.Engine ROLLBACK
+Traceback (most recent call last):
+  File "C:\Users\Administrator\Documents\workana\Alonso\municipal-flag-nft\backend\seed_data.py", line 335, in <module>
+    run_seed()
+  File "C:\Users\Administrator\Documents\workana\Alonso\municipal-flag-nft\backend\seed_data.py", line 326, in run_seed
+    print("\u26a0\ufe0f  Database already has data. Skipping seed.")
+  File "C:\Users\Administrator\AppData\Local\Programs\Python\Python311\Lib\encodings\cp1252.py", line 19, in encode
+    return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'charmap' codec can't encode characters in position 0-1: character maps to <undefined>

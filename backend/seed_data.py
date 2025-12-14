@@ -235,8 +235,8 @@ def seed_database(db: Session):
     - Premium flags: 3 NFTs required (grouped NFT acquisition)
     - Plus/Standard flags: 1 NFT required (single NFT acquisition)
     """
-    print("🌱 Seeding database with demo data...")
-    print("📦 Multi-NFT Feature: Premium flags will require 3 NFTs")
+    print("Seeding database with demo data...")
+    print("Multi-NFT Feature: Premium flags will require 3 NFTs")
 
     flag_counter = 0
     premium_count = 0
@@ -250,7 +250,7 @@ def seed_database(db: Session):
         )
         db.add(country)
         db.flush()  # Get the ID
-        print(f"  ✅ Created country: {country.name}")
+        print(f"  Created country: {country.name}")
 
         for region_data in country_data["regions"]:
             # Create region
@@ -260,7 +260,7 @@ def seed_database(db: Session):
             )
             db.add(region)
             db.flush()
-            print(f"    ✅ Created region: {region.name}")
+            print(f"    Created region: {region.name}")
 
             for municipality_data in region_data["municipalities"]:
                 # Create municipality
@@ -272,7 +272,7 @@ def seed_database(db: Session):
                 )
                 db.add(municipality)
                 db.flush()
-                print(f"      ✅ Created municipality: {municipality.name}")
+                print(f"      Created municipality: {municipality.name}")
 
                 for i, flag_data in enumerate(municipality_data["flags"]):
                     flag_counter += 1
@@ -301,13 +301,13 @@ def seed_database(db: Session):
                     )
                     db.add(flag)
 
-                print(f"        ✅ Created 8 flags for {municipality.name}")
+                print(f"        Created 8 flags for {municipality.name}")
 
     db.commit()
-    print(f"\n🎉 Seeding complete!")
-    print(f"   📊 Total flags: {flag_counter}")
-    print(f"   🔷 Single NFT flags (1 NFT): {standard_count}")
-    print(f"   🔶 Grouped NFT flags (3 NFTs): {premium_count}")
+    print(f"\nSeeding complete!")
+    print(f"   Total flags: {flag_counter}")
+    print(f"   Single NFT flags (1 NFT): {standard_count}")
+    print(f"   Grouped NFT flags (3 NFTs): {premium_count}")
 
 
 def run_seed():
@@ -323,7 +323,7 @@ def run_seed():
         # Check if already seeded
         existing = db.query(Country).count()
         if existing > 0:
-            print("⚠️  Database already has data. Skipping seed.")
+            print("WARNING: Database already has data. Skipping seed.")
             return
 
         seed_database(db)
