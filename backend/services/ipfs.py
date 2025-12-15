@@ -170,7 +170,8 @@ def generate_metadata(
     region_name: str,
     municipality_name: str,
     flag_id: Optional[int] = None,
-    external_url_base: str = "https://municipalflagnft.com",
+    external_url_base: Optional[str] = None,
+    telegram_url: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Generate NFT metadata following OpenSea/ERC-721 standards.
@@ -186,15 +187,25 @@ def generate_metadata(
         region_name: Name of the region
         municipality_name: Name of the municipality
         flag_id: Database ID of the flag (optional)
-        external_url_base: Base URL for external link
+        external_url_base: Base URL for external link (defaults to config)
+        telegram_url: Telegram community group URL (defaults to config)
 
     Returns:
         Dict containing ERC-721 compatible metadata
     """
+    # Use config defaults if not provided
+    if external_url_base is None:
+        external_url_base = settings.project_website_url
+    if telegram_url is None:
+        telegram_url = settings.telegram_group_url
+
     metadata = {
         "name": flag_name,
-        "description": f"Official municipal flag representing the {location_type} of {municipality_name}. "
-                       f"This NFT is part of the Municipal Flag NFT Game collection.",
+        "description": (
+            f"Official municipal flag representing the {location_type} of {municipality_name}. "
+            f"This NFT is part of the Municipal Flag NFT Game collection. "
+            f"Join our community: {telegram_url}"
+        ),
         "image": f"ipfs://{image_ipfs_hash}",
         "external_url": f"{external_url_base}/flags/{flag_id}" if flag_id else external_url_base,
         "attributes": [
@@ -232,6 +243,9 @@ def generate_metadata(
             "category": category,
             "nfts_required": nfts_required,
             "created_at": datetime.utcnow().isoformat(),
+            "community": {
+                "telegram": telegram_url,
+            },
         },
     }
 

@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     street_view_image_size: str = "640x640"
     street_view_fov: int = 90  # Field of view (1-120)
 
+    # SerpAPI for location discovery
+    serpapi_api_key: str = ""
+
     # Game Configuration
     flags_per_municipality: int = 8
     default_standard_price: float = 0.01
@@ -83,6 +86,10 @@ class Settings(BaseSettings):
     # Frontend URLs (for reference)
     react_app_api_url: str = "http://localhost:8000/api"
     react_app_ipfs_gateway: str = "https://gateway.pinata.cloud/ipfs"
+
+    # Community Links (included in NFT metadata)
+    telegram_group_url: str = "https://t.me/MunicipalFlagNFT"
+    project_website_url: str = "https://municipalflagnft.com"
 
     @property
     def cors_origins_list(self) -> List[str]:

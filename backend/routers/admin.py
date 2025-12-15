@@ -696,3 +696,232 @@ async def check_street_view_availability(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Street View not available: {error_msg}"
         )
+
+
+# =============================================================================
+# SERPAPI LOCATION DISCOVERY ENDPOINTS (ADMIN ONLY)
+# =============================================================================
+
+@router.get("/serpapi/test")
+async def test_serpapi_connection(
+    _: bool = Depends(verify_admin)
+):
+    """
+    Test the SerpAPI connection.
+
+    Returns connection status and a test geocoding result.
+    """
+    from services.serpapi import test_serpapi_connection as test_connection
+
+    result = await test_connection()
+    return result
+
+
+@router.get("/serpapi/discover")
+async def discover_locations(
+    query: str,
+    latitude: float,
+    longitude: float,
+    zoom: int = 14,
+    limit: int = 10,
+    _: bool = Depends(verify_admin)
+):
+    """
+    Discover locations using SerpAPI Google Maps search.
+
+    ADMIN ONLY - Used to find real locations for creating flag NFTs.
+
+    DATA FLOW (following overview/rule.md):
+    - INPUT: query (str), latitude (float), longitude (float)
+    - OUTPUT: List of locations with title (str), latitude (float), longitude (float)
+    - These map directly to Flag.name and Municipality coordinates
+
+    Args:
+        query: Search term (e.g., "Town Hall", "Fire Station")
+        latitude: Center latitude for search area
+        longitude: Center longitude for search area
+        zoom: Map zoom level (1-20, higher = more local results)
+        limit: Maximum number of results
+
+    Returns:
+        List of discovered locations with coordinates
+    """
+    from services.serpapi import discover_locations as serpapi_discover, SerpAPIError
+
+    try:
+        locations = await serpapi_discover(
+            query=query,
+            latitude=latitude,
+            longitude=longitude,
+            zoom=zoom,
+            limit=limit
+        )
+
+        return {
+            "query": query,
+            "center": {"latitude": latitude, "longitude": longitude},
+            "count": len(locations),
+            "locations": locations
+        }
+
+    except SerpAPIError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
+
+@router.get("/serpapi/geocode")
+async def geocode_address(
+    address: str,
+    _: bool = Depends(verify_admin)
+):
+    """
+    Geocode an address to get GPS coordinates.
+
+    ADMIN ONLY - Used to get coordinates for a city or location.
+
+    DATA FLOW (following overview/rule.md):
+    - INPUT: address (str)
+    - OUTPUT: latitude (float), longitude (float)
+    - Maps directly to Municipality(latitude=Float, longitude=Float)
+
+    Args:
+        address: Address or place name (e.g., "Barcelona, Spain")
+
+    Returns:
+        GPS coordinates for the address
+    """
+    from services.serpapi import geocode_location, SerpAPIError
+
+    try:
+        result = await geocode_location(address)
+
+        if result:
+            return {
+                "address": address,
+                "latitude": result["latitude"],
+                "longitude": result["longitude"],
+                "success": True
+            }
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Could not geocode address: {address}"
+            )
+
+    except SerpAPIError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
+
+
+@router.get("/serpapi/discover-municipality")
+async def discover_municipality_locations(
+    municipality_name: str,
+    country_name: str,
+    location_types: Optional[str] = None,
+    _: bool = Depends(verify_admin)
+):
+    """
+    Discover multiple location types for a municipality.
+
+    ADMIN ONLY - Discovers various landmarks in a municipality for NFT creation.
+
+    DATA FLOW (following overview/rule.md):
+    - INPUT: municipality_name (str), country_name (str)
+    - OUTPUT: Dictionary of location_type -> list of locations
+    - Each location contains: title (str), latitude (float), longitude (float)
+
+    Args:
+        municipality_name: Name of the municipality (e.g., "Barcelona")
+        country_name: Name of the country (e.g., "Spain")
+        location_types: Comma-separated list of types to search
+                       (e.g., "Town Hall,Fire Station,Church")
+                       Default: standard game types
+
+    Returns:
+        Dictionary mapping location type to discovered locations
+
+    Example Response:
+        {
+            "municipality": "Barcelona",
+            "country": "Spain",
+            "results": {
+                "Town Hall": [{"title": "Ajuntament...", "latitude": 41.38, ...}],
+                "Fire Station": [...],
+                ...
+            }
+        }
+    """
+    from services.serpapi import discover_locations_for_municipality, SerpAPIError
+
+    # Parse location_types if provided
+    types_list = None
+    if location_types:
+        types_list = [t.strip() for t in location_types.split(",")]
+
+    try:
+        results = await discover_locations_for_municipality(
+            municipality_name=municipality_name,
+            country_name=country_name,
+            location_types=types_list
+        )
+
+        # Count total locations found
+        total_found = sum(len(locs) for locs in results.values())
+
+        return {
+            "municipality": municipality_name,
+            "country": country_name,
+            "total_locations_found": total_found,
+            "results": results
+        }
+
+    except SerpAPIError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
+
+
+@router.get("/serpapi/place-photos")
+async def get_place_photos(
+    place_id: str,
+    limit: int = 5,
+    _: bool = Depends(verify_admin)
+):
+    """
+    Get photos for a place using its Google place_id.
+
+    ADMIN ONLY - Used to get reference images for flag generation.
+
+    Args:
+        place_id: Google place ID from discovery results
+        limit: Maximum number of photos to return
+
+    Returns:
+        List of photo URLs
+    """
+    from services.serpapi import get_place_photos as fetch_photos, SerpAPIError
+
+    try:
+        photos = await fetch_photos(place_id=place_id, limit=limit)
+
+        return {
+            "place_id": place_id,
+            "count": len(photos),
+            "photos": photos
+        }
+
+    except SerpAPIError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
