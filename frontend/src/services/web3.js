@@ -462,7 +462,7 @@ export const purchaseSecondNFT = async (flagId, price) => {
  */
 export const getFlagPair = async (flagId) => {
   const contract = await getContract();
-  const pair = await contract.getFlagPair(flagId);
+  const pair = await contract.flagPairs(flagId);
 
   return {
     flagId: pair.flagId.toString(),
@@ -473,7 +473,26 @@ export const getFlagPair = async (flagId) => {
     pairComplete: pair.pairComplete,
     category: pair.category,
     price: ethers.formatEther(pair.price),
+    nftsRequired: Number(pair.nftsRequired),
   };
+};
+
+/**
+ * Get nfts_required for a flag from the smart contract (source of truth)
+ */
+export const getFlagNftsRequired = async (flagId) => {
+  try {
+    const contract = await getContract();
+    const pair = await contract.flagPairs(flagId);
+
+    // Return the nftsRequired from the contract
+    // This is the authoritative value, not the API
+    return Number(pair.nftsRequired);
+  } catch (error) {
+    console.error(`Error fetching nftsRequired for flag ${flagId}:`, error);
+    // Default to 1 if contract read fails
+    return 1;
+  }
 };
 
 /**
@@ -552,6 +571,7 @@ export default {
   claimFirstNFT,
   purchaseSecondNFT,
   getFlagPair,
+  getFlagNftsRequired,
   getPriceWithDiscount,
   userHasPlus,
   userHasPremium,

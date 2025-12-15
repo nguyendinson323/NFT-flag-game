@@ -9,6 +9,7 @@
     "deploy:local": "hardhat run scripts/deploy.js --network localhost",
     "deploy:amoy": "hardhat run scripts/deploy.js --network amoy",
     "verify": "hardhat verify --network amoy",
+    "register": "npx hardhat run scripts/register-flags.js --network amoy",
     "node": "hardhat node",
     "clean": "hardhat clean"
   },

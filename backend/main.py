@@ -33,12 +33,21 @@ app = FastAPI(
 # In production, Railway uses dynamic subdomains that need flexible CORS
 cors_origins = settings.cors_origins_list
 
-# Check if we should allow all origins (when wildcard pattern is present)
-allow_all_origins = any("*" in origin for origin in cors_origins)
+# Filter out wildcard patterns and use them separately
+explicit_origins = [origin for origin in cors_origins if "*" not in origin]
+has_wildcards = any("*" in origin for origin in cors_origins)
+
+# For development, use explicit origins. For production with wildcards, use ["*"]
+# But only allow "*" when not in development mode
+allow_all_origins = has_wildcards and settings.environment != "development"
+
+print(f"[CORS] Environment: {settings.environment}")
+print(f"[CORS] Explicit origins: {explicit_origins}")
+print(f"[CORS] Allow all origins: {allow_all_origins}")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"] if allow_all_origins else cors_origins,
+    allow_origins=["*"] if allow_all_origins else explicit_origins,
     allow_credentials=not allow_all_origins,  # Cannot use credentials with "*"
     allow_methods=["*"],
     allow_headers=["*"],

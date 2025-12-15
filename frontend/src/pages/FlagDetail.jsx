@@ -35,7 +35,7 @@ import {
   selectDiscountedPrice,
 } from '../store/slices/flagsSlice';
 import { selectAddress, selectIsConnected, connectWallet } from '../store/slices/walletSlice';
-import { claimFirstNFT as web3ClaimFirst, purchaseSecondNFT as web3PurchaseSecond } from '../services/web3';
+import { claimFirstNFT as web3ClaimFirst, purchaseSecondNFT as web3PurchaseSecond, getFlagNftsRequired } from '../services/web3';
 import config from '../config';
 import Loading from '../components/Loading';
 
@@ -50,8 +50,10 @@ const FlagDetail = () => {
   const isConnected = useSelector(selectIsConnected);
   const discountedPrice = useSelector(selectDiscountedPrice(id));
 
-  // MULTI-NFT: Get number of NFTs required (default to 1 for backward compatibility)
-  const nftsRequired = flag?.nfts_required || 1;
+  // MULTI-NFT: Get number of NFTs required from smart contract (source of truth)
+  // Start with API value as fallback, then override with contract value
+  const [contractNftsRequired, setContractNftsRequired] = useState(null);
+  const nftsRequired = contractNftsRequired || flag?.nfts_required || 1;
 
   // Local loading states for each action
   const [interestLoading, setInterestLoading] = useState(false);
@@ -73,6 +75,23 @@ const FlagDetail = () => {
       dispatch(fetchDiscountedPrice({ flagId: flag.id, address }));
     }
   }, [dispatch, flag, address]);
+
+  // MULTI-NFT: Fetch nfts_required from smart contract (source of truth)
+  useEffect(() => {
+    const fetchContractNftsRequired = async () => {
+      if (flag && config.contractAddress) {
+        try {
+          const nfts = await getFlagNftsRequired(flag.id);
+          setContractNftsRequired(nfts);
+          console.log(`Flag ${flag.id}: nfts_required from contract = ${nfts}`);
+        } catch (error) {
+          console.error('Error fetching nfts_required from contract:', error);
+          // Keep using API value as fallback
+        }
+      }
+    };
+    fetchContractNftsRequired();
+  }, [flag]);
 
   // MATCHING GAME: Determine if flag is revealed to current user
   // A flag is revealed ONLY if the current user:
@@ -108,6 +127,8 @@ const FlagDetail = () => {
     setInterestLoading(true);
     try {
       await dispatch(registerInterest({ flagId: flag.id, address })).unwrap();
+      // Refetch flag data to update UI
+      await dispatch(fetchFlag(id)).unwrap();
       // Trigger reveal animation
       setIsRevealing(true);
       setTimeout(() => setIsRevealing(false), 1000);
@@ -127,6 +148,8 @@ const FlagDetail = () => {
     try {
       const result = await web3ClaimFirst(flag.id);
       await dispatch(claimFirstNFT({ flagId: flag.id, address, transactionHash: result.transactionHash })).unwrap();
+      // Refetch flag data to update UI
+      await dispatch(fetchFlag(id)).unwrap();
       // MULTI-NFT: Update success message based on NFTs required
       if (nftsRequired > 1) {
         alert(`Successfully claimed ${nftsRequired} first NFTs!`);
@@ -152,6 +175,8 @@ const FlagDetail = () => {
       const totalPrice = parseFloat(pricePerNft) * nftsRequired;
       const result = await web3PurchaseSecond(flag.id, totalPrice.toString());
       await dispatch(purchaseSecondNFT({ flagId: flag.id, address, transactionHash: result.transactionHash })).unwrap();
+      // Refetch flag data to update UI
+      await dispatch(fetchFlag(id)).unwrap();
       // MULTI-NFT: Update success message based on NFTs required
       if (nftsRequired > 1) {
         alert(`Successfully purchased ${nftsRequired} second NFTs! Pair complete!`);
@@ -176,7 +201,7 @@ const FlagDetail = () => {
 
   // Check if current user owns the first NFT
   const userOwnsFirstNFT = flag.ownerships?.some(
-    o => o.user?.wallet_address?.toLowerCase() === address?.toLowerCase() && o.ownership_type === 'FIRST'
+    o => o.user?.wallet_address?.toLowerCase() === address?.toLowerCase() && o.ownership_type?.toUpperCase() === 'FIRST'
   );
 
   // MULTI-NFT: Calculate total prices

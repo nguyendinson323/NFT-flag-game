@@ -14,8 +14,8 @@ const config = {
   rpcUrl: import.meta.env.VITE_RPC_URL || 'https://rpc-amoy.polygon.technology',
   blockExplorer: import.meta.env.VITE_BLOCK_EXPLORER || 'https://amoy.polygonscan.com',
 
-  // IPFS Configuration - Using Cloudflare gateway (more reliable, no rate limits for images)
-  ipfsGateway: import.meta.env.VITE_IPFS_GATEWAY || 'https://cloudflare-ipfs.com/ipfs',
+  // IPFS Configuration - Using ipfs.io gateway
+  ipfsGateway: import.meta.env.VITE_IPFS_GATEWAY || 'https://ipfs.io/ipfs',
 
   // Network configuration for MetaMask
   networkConfig: {
@@ -36,7 +36,7 @@ const config = {
     if (hash.startsWith('ipfs://')) {
       hash = hash.replace('ipfs://', '');
     }
-    const gateway = import.meta.env.VITE_IPFS_GATEWAY || 'https://cloudflare-ipfs.com/ipfs';
+    const gateway = import.meta.env.VITE_IPFS_GATEWAY || 'https://ipfs.io/ipfs';
     return `${gateway}/${hash}`;
   },
 

@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 load_dotenv()
 
 from database import Base, engine, SessionLocal
-from models import Country, Region, Municipality, Flag, User, FlagOwnership, FlagInterest, FlagCategory
+from models import Country, Region, Municipality, Flag, User, FlagOwnership, FlagInterest, FlagCategory, NFTStatus
 
 # Paths
 BACKEND_DIR = Path(__file__).parent
@@ -443,16 +443,25 @@ def seed_database(flags_data):
             }
             category_enum = category_map.get(meta["category"], FlagCategory.STANDARD)
 
+            # Calculate nfts_required to match smart contract logic
+            # Town Hall flags (every 8th starting from 1) require 3 NFTs
+            flag_id = meta["id"]
+            if flag_id % 8 == 1:
+                nfts_required = 3  # Premium Town Hall flags require 3 NFTs
+            else:
+                nfts_required = 1  # All other flags require 1 NFT
+
             flag = Flag(
                 id=meta["id"],
                 municipality_id=municipality.id,
                 name=flag_name,
                 location_type=meta["location_type"],
                 category=category_enum,
+                nfts_required=nfts_required,
                 image_ipfs_hash=meta["image_ipfs_hash"],
                 metadata_ipfs_hash=meta["metadata_ipfs_hash"],
-                first_nft_status='available',
-                second_nft_status='available'
+                first_nft_status=NFTStatus.AVAILABLE,
+                second_nft_status=NFTStatus.AVAILABLE
             )
             db.add(flag)
 
