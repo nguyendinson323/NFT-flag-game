@@ -4,12 +4,13 @@
 import { useState } from 'react';
 import { seedDemoData, syncIpfsFromPinata, fetchIpfsStatus } from '../../store/slices/adminSlice';
 import { registerFlagSimple, isFlagRegistered, connectWallet, getCurrentAddress, getContractOwner } from '../../services/web3';
+import config from '../../config';
 
 const UtilitiesTab = ({ ipfsStatus, dispatch, loading }) => {
   // Flag registration state
   const [flagId, setFlagId] = useState('');
   const [category, setCategory] = useState('0');
-  const [price, setPrice] = useState('0.01');
+  const [price, setPrice] = useState(config.prices.standard);
   const [registering, setRegistering] = useState(false);
   const [registerResult, setRegisterResult] = useState(null);
   const [registerError, setRegisterError] = useState(null);
@@ -111,14 +112,14 @@ const UtilitiesTab = ({ ipfsStatus, dispatch, loading }) => {
               value={category}
               onChange={(e) => {
                 setCategory(e.target.value);
-                const prices = { '0': '0.01', '1': '0.05', '2': '0.1' };
+                const prices = { '0': config.prices.standard, '1': config.prices.plus, '2': config.prices.premium };
                 setPrice(prices[e.target.value]);
               }}
               className="input w-full"
             >
-              <option value="0">Standard (0.01 MATIC)</option>
-              <option value="1">Plus (0.05 MATIC)</option>
-              <option value="2">Premium (0.1 MATIC)</option>
+              <option value="0">Standard ({config.prices.standard} MATIC)</option>
+              <option value="1">Plus ({config.prices.plus} MATIC)</option>
+              <option value="2">Premium ({config.prices.premium} MATIC)</option>
             </select>
           </div>
           <div>

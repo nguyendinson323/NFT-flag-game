@@ -4,13 +4,14 @@
 import { useState } from 'react';
 import { createFlag, updateFlag } from '../../store/slices/adminSlice';
 import AdminTable from './AdminTable';
+import config from '../../config';
 
 const FlagsTab = ({ flags, municipalities, dispatch, actionLoading }) => {
   const [showForm, setShowForm] = useState(false);
   const [editItem, setEditItem] = useState(null);
   const [filterMunicipalityId, setFilterMunicipalityId] = useState('');
   const [formData, setFormData] = useState({
-    name: '', municipality_id: '', location_type: '', category: 'standard', nfts_required: '1', price: '0.01',
+    name: '', municipality_id: '', location_type: '', category: 'standard', nfts_required: '1', price: config.prices.standard,
   });
 
   const filteredFlags = filterMunicipalityId
@@ -18,7 +19,7 @@ const FlagsTab = ({ flags, municipalities, dispatch, actionLoading }) => {
     : flags;
 
   const resetForm = () => {
-    setFormData({ name: '', municipality_id: '', location_type: '', category: 'standard', nfts_required: '1', price: '0.01' });
+    setFormData({ name: '', municipality_id: '', location_type: '', category: 'standard', nfts_required: '1', price: config.prices.standard });
     setEditItem(null);
     setShowForm(false);
   };

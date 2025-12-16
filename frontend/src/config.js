@@ -17,6 +17,13 @@ const config = {
   // IPFS Configuration - Using ipfs.io gateway
   ipfsGateway: import.meta.env.VITE_IPFS_GATEWAY || 'https://ipfs.io/ipfs',
 
+  // Pricing Configuration (in MATIC)
+  prices: {
+    standard: import.meta.env.VITE_PRICE_STANDARD || '0.01',
+    plus: import.meta.env.VITE_PRICE_PLUS || '0.02',
+    premium: import.meta.env.VITE_PRICE_PREMIUM || '0.05',
+  },
+
   // Network configuration for MetaMask
   networkConfig: {
     chainId: `0x${(parseInt(import.meta.env.VITE_CHAIN_ID) || 80002).toString(16)}`,

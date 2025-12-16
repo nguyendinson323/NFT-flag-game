@@ -1,17 +1,40 @@
 /**
  * Script to register a flag on the blockchain
  * Usage: npx hardhat run scripts/register-flag.js --network amoy
+ *
+ * Environment variables (from ../.env):
+ *   CONTRACT_ADDRESS - The deployed contract address
+ *   DEFAULT_STANDARD_PRICE - Price for standard flags (default: 0.01)
+ *   DEFAULT_PLUS_PRICE - Price for plus flags (default: 0.02)
+ *   DEFAULT_PREMIUM_PRICE - Price for premium flags (default: 0.05)
+ *
+ * Script variables (can be overridden via command line args or modified directly):
+ *   FLAG_ID - The flag ID to register
+ *   CATEGORY - 0=Standard, 1=Plus, 2=Premium
  */
 const { ethers } = require("hardhat");
+require("dotenv").config({ path: "../.env" });
 
 async function main() {
-  // Configuration - change these as needed
-  const FLAG_ID = 67;
+  // Configuration - these can be modified by the backend before running
+  const FLAG_ID = 69;
   const CATEGORY = 0;  // 0=Standard, 1=Plus, 2=Premium
-  const PRICE = ethers.parseEther("0.01");  // Price in MATIC
 
-  // Contract address from deployment
-  const CONTRACT_ADDRESS = "0x4c8019631F4025B70cbF7C8713734dc4904dBdcE";
+  // Get price from .env based on category
+  const CATEGORY_PRICES = {
+    0: process.env.DEFAULT_STANDARD_PRICE || "0.01",
+    1: process.env.DEFAULT_PLUS_PRICE || "0.02",
+    2: process.env.DEFAULT_PREMIUM_PRICE || "0.05"
+  };
+  const PRICE = ethers.parseEther(CATEGORY_PRICES[CATEGORY]);
+
+  // Contract address from .env
+  const CONTRACT_ADDRESS = process.env.CONTRACT_ADDRESS;
+
+  if (!CONTRACT_ADDRESS) {
+    console.error("ERROR: CONTRACT_ADDRESS not found in .env file");
+    process.exit(1);
+  }
 
   console.log("Registering flag on blockchain...");
   console.log(`Flag ID: ${FLAG_ID}`);

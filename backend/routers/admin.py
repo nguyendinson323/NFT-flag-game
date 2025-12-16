@@ -4,6 +4,7 @@ Admin API Router.
 import re
 import random
 import httpx
+from pathlib import Path
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Header
 from sqlalchemy.orm import Session
@@ -665,6 +666,54 @@ async def create_nft_from_coordinates(
         flag.metadata_hash = metadata_hash
         db.commit()
         db.refresh(flag)
+
+        # Step 8: Register flag on blockchain using Hardhat script
+        import subprocess
+        import os
+
+        contracts_dir = Path(__file__).parent.parent.parent / "contracts"
+        env = os.environ.copy()
+
+        # Update the register-flag.js script with the new flag ID
+        register_script = contracts_dir / "scripts" / "register-flag.js"
+        if register_script.exists():
+            # Read and update the FLAG_ID in the script
+            script_content = register_script.read_text()
+            # Replace FLAG_ID = XX with the new flag ID
+            import re
+            updated_content = re.sub(
+                r'const FLAG_ID = \d+;',
+                f'const FLAG_ID = {flag.id};',
+                script_content
+            )
+            # Also update category
+            category_map = {"standard": 0, "plus": 1, "premium": 2}
+            category_int = category_map.get(nft_data.category.value.lower(), 0)
+            updated_content = re.sub(
+                r'const CATEGORY = \d+;',
+                f'const CATEGORY = {category_int};',
+                updated_content
+            )
+            register_script.write_text(updated_content)
+
+            try:
+                # Run the hardhat script
+                result = subprocess.run(
+                    ["npx", "hardhat", "run", "scripts/register-flag.js", "--network", "amoy"],
+                    cwd=str(contracts_dir),
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    env=env
+                )
+                if result.returncode == 0:
+                    print(f"Successfully registered flag {flag.id} on blockchain")
+                else:
+                    print(f"Failed to register flag {flag.id}: {result.stderr}")
+            except subprocess.TimeoutExpired:
+                print(f"Blockchain registration timed out for flag {flag.id}")
+            except Exception as e:
+                print(f"Error running blockchain registration: {e}")
 
         return CoordinateNFTResponse(
             flag_id=flag.id,

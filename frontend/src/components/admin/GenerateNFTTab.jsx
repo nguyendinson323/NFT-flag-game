@@ -316,8 +316,8 @@ const GenerationResult = ({ result }) => {
       // Get category from result or default to standard
       const category = categoryMap[result.category?.toLowerCase()] ?? 0;
 
-      // Default price based on category (in MATIC)
-      const prices = { 0: '0.01', 1: '0.05', 2: '0.1' };
+      // Default price based on category (in MATIC) - from config
+      const prices = { 0: config.prices.standard, 1: config.prices.plus, 2: config.prices.premium };
       const price = prices[category];
 
       const response = await registerFlagSimple(result.flag_id, category, price);
