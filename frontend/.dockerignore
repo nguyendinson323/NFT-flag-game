@@ -1,0 +1,32 @@
+# Git
+.git
+.gitignore
+
+# Dependencies
+node_modules
+
+# Build output
+dist
+build
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Test
+coverage/
+.nyc_output/
+
+# Local env files (use Docker env instead)
+.env
+.env.local
+.env.development
+.env.production.local
+
+# Misc
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

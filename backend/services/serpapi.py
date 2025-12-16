@@ -325,6 +325,85 @@ async def get_place_photos(place_id: str, limit: int = 5) -> List[str]:
         return []
 
 
+async def search_images(
+    query: str,
+    limit: int = 5,
+) -> List[Dict[str, str]]:
+    """
+    Search for images using SerpAPI Google Images.
+
+    ADMIN ONLY - Used to find reference images for AI flag generation.
+
+    Args:
+        query: Search query (e.g., "Barcelona Town Hall building")
+        limit: Maximum number of images to return
+
+    Returns:
+        List of image dictionaries with:
+        - url: str - Full resolution image URL
+        - thumbnail: str - Thumbnail URL
+        - title: str - Image title/description
+        - source: str - Source website
+    """
+    if not settings.serpapi_api_key:
+        raise SerpAPIError("SerpAPI key not configured")
+
+    params = {
+        "engine": "google_images",
+        "q": query,
+        "api_key": settings.serpapi_api_key,
+        "safe": "active",  # Safe search
+        "ijn": "0",  # First page
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.get(SERPAPI_BASE_URL, params=params)
+            response.raise_for_status()
+
+            data = response.json()
+            images_results = data.get("images_results", [])
+
+            images = []
+            for img in images_results[:limit]:
+                images.append({
+                    "url": img.get("original", ""),
+                    "thumbnail": img.get("thumbnail", ""),
+                    "title": img.get("title", ""),
+                    "source": img.get("source", ""),
+                    "width": img.get("original_width"),
+                    "height": img.get("original_height"),
+                })
+
+            return images
+
+    except httpx.HTTPStatusError as e:
+        raise SerpAPIError(f"HTTP error from SerpAPI: {e.response.status_code}")
+    except httpx.RequestError as e:
+        raise SerpAPIError(f"Network error: {str(e)}")
+
+
+async def get_image_bytes(url: str) -> bytes:
+    """
+    Download an image from URL and return as bytes.
+
+    Used to fetch images from SerpAPI results for AI processing.
+
+    Args:
+        url: Image URL to download
+
+    Returns:
+        Image content as bytes
+    """
+    try:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            response = await client.get(url)
+            response.raise_for_status()
+            return response.content
+    except Exception as e:
+        raise SerpAPIError(f"Failed to download image: {str(e)}")
+
+
 async def test_serpapi_connection() -> Dict[str, Any]:
     """
     Test the connection to SerpAPI.

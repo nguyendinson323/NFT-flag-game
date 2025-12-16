@@ -925,3 +925,109 @@ async def get_place_photos(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(e)
         )
+
+
+@router.get("/serpapi/images")
+async def search_images_endpoint(
+    query: str,
+    limit: int = 5,
+    _: bool = Depends(verify_admin)
+):
+    """
+    Search for images using SerpAPI Google Images.
+
+    ADMIN ONLY - Used to find reference images for AI flag generation.
+
+    Args:
+        query: Search query (e.g., "Barcelona Town Hall building")
+        limit: Maximum number of images to return
+
+    Returns:
+        List of images with URLs and metadata
+    """
+    from services.serpapi import search_images, SerpAPIError
+
+    try:
+        images = await search_images(query=query, limit=limit)
+
+        return {
+            "query": query,
+            "count": len(images),
+            "images": images
+        }
+
+    except SerpAPIError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
+
+
+@router.post("/serpapi/generate-flag-from-image")
+async def generate_flag_from_serpapi_image(
+    image_url: str,
+    flag_name: str,
+    location_type: str = "Landmark",
+    _: bool = Depends(verify_admin)
+):
+    """
+    Generate a flag image from a SerpAPI image URL using AI.
+
+    ADMIN ONLY - Downloads the image and transforms it to flag style.
+
+    Flow:
+    1. Download image from URL (from SerpAPI search results)
+    2. Transform using AI to flag style
+    3. Return the generated flag image as base64
+
+    Args:
+        image_url: URL of the source image (from /serpapi/images results)
+        flag_name: Name for the flag (used in AI prompt)
+        location_type: Type of location (e.g., "Town Hall", "Church")
+
+    Returns:
+        Generated flag image as base64 and metadata
+    """
+    from services.serpapi import get_image_bytes, SerpAPIError
+    from services.ai import transform_to_flag_style, AIGenerationError
+    import base64
+
+    try:
+        # 1. Download the source image
+        image_bytes = await get_image_bytes(image_url)
+
+        # 2. Transform to flag style using AI
+        custom_prompt = f"""
+        Transform this image of {flag_name} ({location_type}) into an artistic municipal flag design.
+        Create a stylized emblem or coat of arms inspired by this landmark.
+        Style: official flag, heraldic, minimalist, bold colors, vector art.
+        """
+
+        flag_image_bytes = await transform_to_flag_style(
+            image_bytes=image_bytes,
+            prompt=custom_prompt,
+            strength=0.75,  # Strong transformation
+        )
+
+        # 3. Return as base64
+        flag_base64 = base64.b64encode(flag_image_bytes).decode("utf-8")
+
+        return {
+            "success": True,
+            "flag_name": flag_name,
+            "location_type": location_type,
+            "source_url": image_url,
+            "flag_image_base64": flag_base64,
+            "message": "Flag generated successfully. Use this base64 to upload to IPFS."
+        }
+
+    except SerpAPIError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Failed to download image: {str(e)}"
+        )
+    except AIGenerationError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"AI generation failed: {str(e)}"
+        )

@@ -4,7 +4,7 @@ Pydantic schemas for request/response validation.
 from datetime import datetime
 from decimal import Decimal
 from typing import List, Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from models import FlagCategory, NFTStatus, OwnershipType, AuctionStatus
 
 
@@ -321,13 +321,13 @@ class AuctionCreate(BaseModel):
     Schema for creating an auction.
 
     ENHANCED AUCTION FEATURES:
-    - min_price: Minimum bid price (floor)
+    - min_price: Minimum bid price (floor) - defaults to starting_price if not provided
     - buyout_price: Instant purchase price (optional)
     """
     flag_id: int
     wallet_address: str = Field(..., min_length=42, max_length=42)
     starting_price: Decimal = Field(..., gt=0)
-    min_price: Decimal = Field(..., gt=0, description="Minimum bid price (floor)")
+    min_price: Optional[Decimal] = Field(None, gt=0, description="Minimum bid price (floor). Defaults to starting_price.")
     buyout_price: Optional[Decimal] = Field(None, gt=0, description="Instant purchase price (optional)")
     duration_hours: int = Field(..., ge=1, le=168)  # 1 hour to 7 days
 
@@ -338,13 +338,20 @@ class AuctionCreate(BaseModel):
             raise ValueError("Wallet address must start with 0x")
         return v.lower()
 
+    @model_validator(mode="after")
+    def set_min_price_default(self):
+        """Set min_price to starting_price if not provided."""
+        if self.min_price is None:
+            self.min_price = self.starting_price
+        return self
+
     @field_validator("buyout_price")
     @classmethod
     def validate_buyout_price(cls, v, info):
         if v is not None:
-            min_price = info.data.get("min_price")
-            if min_price is not None and v <= min_price:
-                raise ValueError("Buyout price must be greater than min_price")
+            starting_price = info.data.get("starting_price")
+            if starting_price is not None and v <= starting_price:
+                raise ValueError("Buyout price must be greater than starting_price")
         return v
 
 

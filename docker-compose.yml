@@ -1,18 +1,27 @@
-# Municipal Flag NFT - Docker Compose for Local Development
-# For production on AWS, use individual services (RDS, EC2/ECS, S3+CloudFront)
+# Municipal Flag NFT - Docker Compose
+# =============================================================================
+# Usage:
+#   Development:  docker-compose up -d
+#   Production:   docker-compose --profile production up -d
+#   Logs:         docker-compose logs -f
+#   Stop:         docker-compose down
+#   Reset DB:     docker-compose down -v
+# =============================================================================
 
 version: '3.8'
 
 services:
-  # PostgreSQL Database
+  # ===========================================================================
+  # DATABASE - PostgreSQL
+  # ===========================================================================
   db:
     image: postgres:15-alpine
-    container_name: municipal-flag-db
+    container_name: nft-db
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: localdev123
-      POSTGRES_DB: municipal_flag
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-localdev123}
+      POSTGRES_DB: ${DB_NAME:-municipal_flag}
     ports:
       - "5432:5432"
     volumes:
@@ -22,13 +31,17 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - nft-network
 
-  # Backend API
+  # ===========================================================================
+  # BACKEND - FastAPI
+  # ===========================================================================
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: municipal-flag-backend
+    container_name: nft-backend
     restart: unless-stopped
     depends_on:
       db:
@@ -36,42 +49,118 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=postgresql://postgres:localdev123@db:5432/municipal_flag
-      - ENVIRONMENT=development
-      - DEBUG=true
-      - ADMIN_API_KEY=local-dev-key
-      - CORS_ORIGINS=http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173
-      # Add your API keys here or use .env file
+      # Database
+      - DATABASE_URL=postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-localdev123}@db:5432/${DB_NAME:-municipal_flag}
+
+      # Application
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+      - DEBUG=${DEBUG:-true}
+      - ADMIN_API_KEY=${ADMIN_API_KEY:-change-this-key}
+
+      # CORS - Allow frontend origins
+      - CORS_ORIGINS=http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173,http://frontend:5173
+
+      # Blockchain
+      - CONTRACT_ADDRESS=${CONTRACT_ADDRESS:-0x4c8019631F4025B70cbF7C8713734dc4904dBdcE}
+      - POLYGON_AMOY_RPC_URL=${POLYGON_AMOY_RPC_URL:-https://rpc-amoy.polygon.technology}
+
+      # IPFS (Pinata)
       - PINATA_API_KEY=${PINATA_API_KEY:-}
       - PINATA_API_SECRET=${PINATA_API_SECRET:-}
       - PINATA_JWT=${PINATA_JWT:-}
+
+      # External APIs
+      - SERPAPI_API_KEY=${SERPAPI_API_KEY:-}
       - REPLICATE_API_TOKEN=${REPLICATE_API_TOKEN:-}
       - GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY:-}
-      - CONTRACT_ADDRESS=${CONTRACT_ADDRESS:-}
+
+      # Community
+      - TELEGRAM_GROUP_URL=${TELEGRAM_GROUP_URL:-https://t.me/MunicipalFlagNFT}
+      - PROJECT_WEBSITE_URL=${PROJECT_WEBSITE_URL:-https://municipalflagnft.com}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
       timeout: 10s
       retries: 3
+      start_period: 15s
+    networks:
+      - nft-network
 
-  # Frontend (Development only - use S3+CloudFront for production)
+  # ===========================================================================
+  # FRONTEND - React + Vite (Development)
+  # ===========================================================================
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile.dev
-    container_name: municipal-flag-frontend
+    container_name: nft-frontend
     restart: unless-stopped
     depends_on:
       - backend
     ports:
       - "5173:5173"
     volumes:
-      - ./frontend:/app
-      - /app/node_modules
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
     environment:
       - VITE_API_URL=http://localhost:8000/api
-      - VITE_CONTRACT_ADDRESS=${CONTRACT_ADDRESS:-}
+      - VITE_CONTRACT_ADDRESS=${CONTRACT_ADDRESS:-0x4c8019631F4025B70cbF7C8713734dc4904dBdcE}
       - VITE_IPFS_GATEWAY=https://gateway.pinata.cloud/ipfs
+    networks:
+      - nft-network
 
+  # ===========================================================================
+  # FRONTEND - Production (Nginx)
+  # ===========================================================================
+  frontend-prod:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        - VITE_API_URL=${VITE_API_URL:-http://localhost:8000/api}
+        - VITE_CONTRACT_ADDRESS=${CONTRACT_ADDRESS:-0x4c8019631F4025B70cbF7C8713734dc4904dBdcE}
+        - VITE_IPFS_GATEWAY=https://gateway.pinata.cloud/ipfs
+    container_name: nft-frontend-prod
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:8080"
+    networks:
+      - nft-network
+    profiles:
+      - production
+
+  # ===========================================================================
+  # NGINX REVERSE PROXY (Production only)
+  # ===========================================================================
+  nginx:
+    image: nginx:alpine
+    container_name: nft-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - backend
+      - frontend-prod
+    networks:
+      - nft-network
+    profiles:
+      - production
+
+# =============================================================================
+# NETWORKS
+# =============================================================================
+networks:
+  nft-network:
+    driver: bridge
+
+# =============================================================================
+# VOLUMES
+# =============================================================================
 volumes:
   postgres_data:
