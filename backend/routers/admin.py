@@ -17,7 +17,8 @@ from models import (
 from schemas import (
     AdminStatsResponse, MessageResponse, UserResponse,
     DemoUserCreate, DemoUserResponse, DemoOwnershipCreate, DemoOwnershipResponse,
-    CoordinateNFTCreate, CoordinateNFTResponse
+    CoordinateNFTCreate, CoordinateNFTResponse,
+    ImagePreviewResponse, ImagePreviewItem
 )
 from config import settings
 from decimal import Decimal
@@ -508,8 +509,8 @@ async def create_nft_from_coordinates(
 
     This endpoint orchestrates the full NFT generation pipeline:
     1. Validate coordinates and municipality
-    2. Fetch Street View image from Google
-    3. Transform image to flag style using Replicate AI
+    2. Search for location image using SerpAPI Google Images
+    3. Use the image directly (no AI transformation needed)
     4. Upload image to IPFS via Pinata
     5. Generate and upload metadata to IPFS
     6. Calculate SHA-256 hash for integrity verification
@@ -522,8 +523,7 @@ async def create_nft_from_coordinates(
         CoordinateNFTResponse with created flag details
     """
     # Import services (lazy import to avoid circular dependencies)
-    from services.google_maps import get_street_view_image, StreetViewError
-    from services.ai import transform_to_flag_style, AIGenerationError
+    from services.serpapi import search_images, get_image_bytes, SerpAPIError
     from services.ipfs import upload_image, upload_metadata, generate_metadata, calculate_content_hash, IPFSError
 
     # Step 1: Validate municipality exists
@@ -551,30 +551,45 @@ async def create_nft_from_coordinates(
         )
 
     try:
-        # Step 3: Fetch Street View image
+        # Step 3: Search for location image using SerpAPI Google Images
         try:
-            street_view_image = await get_street_view_image(
-                latitude=nft_data.latitude,
-                longitude=nft_data.longitude,
-                heading=nft_data.heading
-            )
-        except StreetViewError as e:
+            # Build search query for the location
+            search_query = f"{municipality.name} {nft_data.location_type} {country.name} building landmark"
+
+            # Search for images
+            images = await search_images(query=search_query, limit=5)
+
+            if not images:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"No images found for: {search_query}"
+                )
+
+            # Download the first available image
+            flag_image = None
+            for img in images:
+                try:
+                    image_url = img.get("original") or img.get("url") or img.get("thumbnail")
+                    if image_url:
+                        flag_image = await get_image_bytes(image_url)
+                        if flag_image:
+                            break
+                except Exception:
+                    continue
+
+            if not flag_image:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Could not download any images from search results"
+                )
+
+        except SerpAPIError as e:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Could not fetch Street View image: {str(e)}"
+                detail=f"SerpAPI image search failed: {str(e)}"
             )
 
-        # Step 4: Transform to flag style using AI
-        try:
-            flag_image = await transform_to_flag_style(
-                image_bytes=street_view_image,
-                prompt=nft_data.custom_prompt
-            )
-        except AIGenerationError as e:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"AI transformation failed: {str(e)}"
-            )
+        # Step 4: Image is ready to use (no AI transformation - using SerpAPI image directly)
 
         # Step 5: Upload image to IPFS
         try:
@@ -671,30 +686,93 @@ async def create_nft_from_coordinates(
         )
 
 
-@router.post("/check-street-view", response_model=MessageResponse)
-async def check_street_view_availability(
+@router.post("/check-image-availability", response_model=MessageResponse)
+async def check_image_availability(
     latitude: float,
     longitude: float,
+    location_type: str = "landmark",
     _: bool = Depends(verify_admin)
 ):
     """
-    Check if Street View imagery is available at the given coordinates.
+    Check if images are available for a location using SerpAPI.
 
     Useful for validating coordinates before attempting full NFT generation.
     """
-    from services.google_maps import check_street_view_availability as check_sv
+    from services.serpapi import search_images, SerpAPIError
 
-    is_available, metadata = await check_sv(latitude, longitude)
+    try:
+        # Build a generic search query
+        search_query = f"{location_type} near {latitude},{longitude}"
+        images = await search_images(query=search_query, limit=1)
 
-    if is_available:
-        return MessageResponse(
-            message=f"Street View imagery is available at ({latitude}, {longitude})"
-        )
-    else:
-        error_msg = metadata.get("error", "No imagery available")
+        if images:
+            return MessageResponse(
+                message=f"Images available for location ({latitude}, {longitude}). Found {len(images)} result(s)."
+            )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"No images found for location ({latitude}, {longitude})"
+            )
+    except SerpAPIError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Street View not available: {error_msg}"
+            detail=f"SerpAPI error: {str(e)}"
+        )
+
+
+# Keep old endpoint name for backwards compatibility
+@router.post("/check-street-view", response_model=ImagePreviewResponse)
+async def check_street_view_availability(
+    latitude: float,
+    longitude: float,
+    location_type: Optional[str] = None,
+    _: bool = Depends(verify_admin)
+):
+    """
+    Check for available images at coordinates and return preview images.
+    Uses SerpAPI to search for images based on coordinates.
+
+    Returns up to 5 preview images that can be used for NFT generation.
+    """
+    from services.serpapi import search_images, SerpAPIError
+
+    try:
+        # Build search query - use location_type if provided for better results
+        if location_type:
+            search_query = f"{location_type} {latitude} {longitude}"
+        else:
+            search_query = f"landmark building {latitude} {longitude}"
+
+        images = await search_images(query=search_query, limit=5)
+
+        if images:
+            # Convert to response format
+            image_items = [
+                ImagePreviewItem(
+                    url=img.get("url", ""),
+                    thumbnail=img.get("thumbnail", ""),
+                    title=img.get("title", ""),
+                    source=img.get("source", "")
+                )
+                for img in images
+                if img.get("url") or img.get("thumbnail")
+            ]
+
+            return ImagePreviewResponse(
+                message=f"Found {len(image_items)} images at ({latitude}, {longitude})",
+                success=True,
+                images=image_items
+            )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"No images found at ({latitude}, {longitude}). Try using /serpapi/images with a specific search query."
+            )
+    except SerpAPIError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"SerpAPI error: {str(e)}"
         )
 
 
@@ -971,46 +1049,37 @@ async def generate_flag_from_serpapi_image(
     _: bool = Depends(verify_admin)
 ):
     """
-    Generate a flag image from a SerpAPI image URL using AI.
+    Download a flag image from a SerpAPI image URL.
 
-    ADMIN ONLY - Downloads the image and transforms it to flag style.
+    ADMIN ONLY - Downloads the image for use as flag artwork.
 
     Flow:
     1. Download image from URL (from SerpAPI search results)
-    2. Transform using AI to flag style
-    3. Return the generated flag image as base64
+    2. Return the image as base64 (ready for IPFS upload)
 
     Args:
         image_url: URL of the source image (from /serpapi/images results)
-        flag_name: Name for the flag (used in AI prompt)
+        flag_name: Name for the flag
         location_type: Type of location (e.g., "Town Hall", "Church")
 
     Returns:
-        Generated flag image as base64 and metadata
+        Downloaded image as base64 and metadata
     """
     from services.serpapi import get_image_bytes, SerpAPIError
-    from services.ai import transform_to_flag_style, AIGenerationError
     import base64
 
     try:
         # 1. Download the source image
         image_bytes = await get_image_bytes(image_url)
 
-        # 2. Transform to flag style using AI
-        custom_prompt = f"""
-        Transform this image of {flag_name} ({location_type}) into an artistic municipal flag design.
-        Create a stylized emblem or coat of arms inspired by this landmark.
-        Style: official flag, heraldic, minimalist, bold colors, vector art.
-        """
+        if not image_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Could not download image from URL"
+            )
 
-        flag_image_bytes = await transform_to_flag_style(
-            image_bytes=image_bytes,
-            prompt=custom_prompt,
-            strength=0.75,  # Strong transformation
-        )
-
-        # 3. Return as base64
-        flag_base64 = base64.b64encode(flag_image_bytes).decode("utf-8")
+        # 2. Return as base64 (no AI transformation - using image directly)
+        flag_base64 = base64.b64encode(image_bytes).decode("utf-8")
 
         return {
             "success": True,
@@ -1018,7 +1087,8 @@ async def generate_flag_from_serpapi_image(
             "location_type": location_type,
             "source_url": image_url,
             "flag_image_base64": flag_base64,
-            "message": "Flag generated successfully. Use this base64 to upload to IPFS."
+            "image_size_bytes": len(image_bytes),
+            "message": "Image downloaded successfully. Use this base64 to upload to IPFS."
         }
 
     except SerpAPIError as e:
@@ -1026,8 +1096,8 @@ async def generate_flag_from_serpapi_image(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Failed to download image: {str(e)}"
         )
-    except AIGenerationError as e:
+    except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"AI generation failed: {str(e)}"
+            detail=f"Error processing image: {str(e)}"
         )

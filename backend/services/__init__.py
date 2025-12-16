@@ -1,7 +1,8 @@
 """
 External services for NFT generation.
+
+Note: google_maps.py is deprecated. Use SerpAPI services instead.
 """
-from .google_maps import get_street_view_image
 from .ai import transform_to_flag_style
 from .ipfs import upload_image, upload_metadata, generate_metadata
 from .serpapi import (
@@ -13,7 +14,6 @@ from .serpapi import (
 )
 
 __all__ = [
-    "get_street_view_image",
     "transform_to_flag_style",
     "upload_image",
     "upload_metadata",

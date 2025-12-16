@@ -29,6 +29,7 @@ import {
   selectNftGenerationResult,
   selectNftGenerating,
   selectStreetViewAvailable,
+  selectPreviewImages,
   selectAdminLoading,
   selectAdminActionLoading,
   selectAdminMessage,
@@ -90,7 +91,7 @@ const AdminLogin = ({ onAuth, loading, error }) => {
 // Main Admin Dashboard Component
 const AdminDashboard = ({
   stats, countries, regions, municipalities, flags, ipfsStatus, demoUser,
-  nftGenerationResult, nftGenerating, streetViewAvailable,
+  nftGenerationResult, nftGenerating, streetViewAvailable, previewImages,
   loading, actionLoading, message, error, dispatch, onLogout
 }) => {
   const [activeTab, setActiveTab] = useState('Stats');
@@ -186,6 +187,7 @@ const AdminDashboard = ({
             nftGenerationResult={nftGenerationResult}
             nftGenerating={nftGenerating}
             streetViewAvailable={streetViewAvailable}
+            previewImages={previewImages}
           />
         )}
         {activeTab === 'Demo User' && (
@@ -224,6 +226,7 @@ const Admin = () => {
   const nftGenerationResult = useSelector(selectNftGenerationResult);
   const nftGenerating = useSelector(selectNftGenerating);
   const streetViewAvailable = useSelector(selectStreetViewAvailable);
+  const previewImages = useSelector(selectPreviewImages);
   const loading = useSelector(selectAdminLoading);
   const actionLoading = useSelector(selectAdminActionLoading);
   const message = useSelector(selectAdminMessage);
@@ -269,6 +272,7 @@ const Admin = () => {
       nftGenerationResult={nftGenerationResult}
       nftGenerating={nftGenerating}
       streetViewAvailable={streetViewAvailable}
+      previewImages={previewImages}
       loading={loading}
       actionLoading={actionLoading}
       message={message}

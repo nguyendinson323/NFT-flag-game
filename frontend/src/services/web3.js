@@ -399,12 +399,17 @@ export const claimFirstNFT = async (flagId) => {
 
 /**
  * Purchase second NFT
+ *
+ * DATA TYPE RULES (from overview/rule.md):
+ * - price: API returns string "0.05000000"
+ * - Contract expects uint256 in wei
+ * - CONVERSION: ethers.parseEther() converts decimal string to wei BigInt
  */
 export const purchaseSecondNFT = async (flagId, price) => {
   try {
     const contract = await getContractWithSigner();
 
-    // Convert price to wei
+    // Convert price to wei (DATA TYPE RULE: string -> wei using parseEther)
     const priceWei = ethers.parseEther(price.toString());
 
     console.log(`Attempting to purchase second NFT for flagId ${flagId} with ${price} MATIC`);

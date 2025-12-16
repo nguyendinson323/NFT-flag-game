@@ -493,8 +493,9 @@ const FlagDetail = () => {
                 Requires {nftsRequired} NFTs
               </span>
             )}
-            <span className={`badge ${flag.is_pair_complete ? 'badge-complete' : flag.first_nft_status === 'claimed' ? 'badge-claimed' : 'badge-available'}`}>
-              {flag.is_pair_complete ? 'Complete' : flag.first_nft_status === 'claimed' ? 'First Claimed' : 'Available'}
+            {/* DATA TYPE RULE: Use case-insensitive comparison for status (from overview/rule.md) */}
+            <span className={`badge ${flag.is_pair_complete ? 'badge-complete' : flag.first_nft_status?.toLowerCase() === 'claimed' ? 'badge-claimed' : 'badge-available'}`}>
+              {flag.is_pair_complete ? 'Complete' : flag.first_nft_status?.toLowerCase() === 'claimed' ? 'First Claimed' : 'Available'}
             </span>
           </div>
         </div>
@@ -601,7 +602,8 @@ const FlagDetail = () => {
                   </>
                 )}
                 {/* Show Purchase Second NFT button only if user owns first NFT AND second NFT is available globally */}
-                {userOwnsFirstNFT && flag.second_nft_status === 'available' && (
+                {/* DATA TYPE RULE: Use case-insensitive comparison for status (from overview/rule.md) */}
+                {userOwnsFirstNFT && flag.second_nft_status?.toLowerCase() === 'available' && (
                   <button
                     onClick={handlePurchaseSecond}
                     disabled={isActionLoading}

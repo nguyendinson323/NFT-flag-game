@@ -93,15 +93,49 @@ A game where users can:
 - MetaMask or Phantom wallet
 - Test MATIC from [Polygon Faucet](https://faucet.polygon.technology/)
 
+#### Install Prerequisites on Ubuntu
+
+```bash
+# Update system
+sudo apt update && sudo apt upgrade -y
+
+# Install Node.js 18+
+curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
+sudo apt install -y nodejs
+
+# Install Python 3.10+
+sudo apt install -y python3 python3-pip python3-venv
+
+# Verify installations
+node --version    # Should show v18.x.x or higher
+python3 --version # Should show 3.10.x or higher
+```
+
 ### 1. Clone and Setup
 
+**Windows:**
 ```bash
 cd municipal-flag-nft
 
 # Backend setup
 cd backend
 python -m venv venv
-venv\Scripts\activate  # Windows
+venv\Scripts\activate
+pip install -r requirements.txt
+
+# Frontend setup
+cd ../frontend
+npm install
+```
+
+**Ubuntu:**
+```bash
+cd municipal-flag-nft
+
+# Backend setup
+cd backend
+python3 -m venv venv
+source venv/bin/activate
 pip install -r requirements.txt
 
 # Frontend setup
@@ -144,10 +178,24 @@ VITE_IPFS_GATEWAY=https://gateway.pinata.cloud/ipfs
 
 ### 3. Run
 
+**Windows:**
 ```bash
 # Terminal 1: Backend
 cd backend
+venv\Scripts\activate
 python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
+
+# Terminal 2: Frontend
+cd frontend
+npm run dev
+```
+
+**Ubuntu:**
+```bash
+# Terminal 1: Backend
+cd backend
+source venv/bin/activate
+python3 -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
 
 # Terminal 2: Frontend
 cd frontend
@@ -166,9 +214,18 @@ npm run dev
 
 ### Backend
 
+**Windows:**
 ```bash
 cd backend
+venv\Scripts\activate
 python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
+```
+
+**Ubuntu:**
+```bash
+cd backend
+source venv/bin/activate
+python3 -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 **What you'll see:**
@@ -199,9 +256,18 @@ npm run dev
 
 To populate the database with demo countries/regions/municipalities:
 
+**Windows:**
 ```bash
 cd backend
+venv\Scripts\activate
 python seed_data.py
+```
+
+**Ubuntu:**
+```bash
+cd backend
+source venv/bin/activate
+python3 seed_data.py
 ```
 
 ---
@@ -485,8 +551,15 @@ export default {
 - Check that all required fields are provided
 
 **4. Backend not picking up changes**
+
+*Windows:*
 - Kill all Python processes: `taskkill /F /IM python.exe`
-- Clear pycache: Delete `__pycache__` folders
+- Clear pycache: `rmdir /s /q __pycache__`
+- Restart server
+
+*Ubuntu:*
+- Kill all Python processes: `pkill -f uvicorn` or `killall python3`
+- Clear pycache: `find . -type d -name __pycache__ -exec rm -rf {} +`
 - Restart server
 
 **5. CORS errors**
@@ -568,6 +641,34 @@ municipal-flag-nft/
 
 - Docker 20.10+
 - Docker Compose 2.0+
+
+#### Install Docker on Ubuntu
+
+```bash
+# Update system
+sudo apt update
+
+# Install prerequisites
+sudo apt install -y apt-transport-https ca-certificates curl software-properties-common
+
+# Add Docker GPG key
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg
+
+# Add Docker repository
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/docker-archive-keyring.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+
+# Install Docker
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+
+# Add your user to docker group (to run without sudo)
+sudo usermod -aG docker $USER
+newgrp docker
+
+# Verify installation
+docker --version
+docker compose version
+```
 
 ### Quick Start with Docker
 
@@ -698,6 +799,99 @@ For production with SSL:
 | frontend-prod | ./frontend (prod) | 3000→8080 | Production build |
 | nginx | nginx:alpine | 80, 443 | Reverse proxy |
 
+### Ubuntu VM Configuration
+
+#### Open Firewall Ports
+
+```bash
+# Allow HTTP and HTTPS
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+
+# Allow development ports (optional, for external access)
+sudo ufw allow 5173/tcp   # Frontend dev server
+sudo ufw allow 8000/tcp   # Backend API
+
+# Enable firewall
+sudo ufw enable
+sudo ufw status
+```
+
+#### Run as Background Service (systemd)
+
+Create a systemd service to run Docker Compose on boot:
+
+```bash
+# Create service file
+sudo nano /etc/systemd/system/municipal-flag-nft.service
+```
+
+Add the following content:
+
+```ini
+[Unit]
+Description=Municipal Flag NFT Docker Compose
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/home/YOUR_USER/municipal-flag-nft
+ExecStart=/usr/bin/docker compose --profile production up -d
+ExecStop=/usr/bin/docker compose down
+User=YOUR_USER
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Enable and start the service:
+
+```bash
+# Replace YOUR_USER with your actual username
+sudo sed -i 's/YOUR_USER/'"$USER"'/g' /etc/systemd/system/municipal-flag-nft.service
+
+# Reload systemd
+sudo systemctl daemon-reload
+
+# Enable on boot
+sudo systemctl enable municipal-flag-nft
+
+# Start now
+sudo systemctl start municipal-flag-nft
+
+# Check status
+sudo systemctl status municipal-flag-nft
+```
+
+#### View Logs on Ubuntu
+
+```bash
+# View all container logs
+docker compose logs -f
+
+# View specific service logs
+docker compose logs -f backend
+docker compose logs -f frontend
+
+# View last 100 lines
+docker compose logs --tail=100 backend
+
+# View systemd service logs
+journalctl -u municipal-flag-nft -f
+```
+
+#### Backup Database on Ubuntu
+
+```bash
+# Backup PostgreSQL database
+docker compose exec db pg_dump -U postgres municipal_flag > backup_$(date +%Y%m%d_%H%M%S).sql
+
+# Restore from backup
+docker compose exec -T db psql -U postgres municipal_flag < backup_20241215_120000.sql
+```
+
 ---
 
 ## Support
@@ -707,4 +901,4 @@ For production with SSL:
 
 ---
 
-*Last updated: December 2024*
+*Last updated: December 2024 (Updated with Ubuntu/VM instructions)*

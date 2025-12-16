@@ -170,23 +170,38 @@ class FlagResponse(BaseSchema):
     MULTI-NFT FEATURE:
     nfts_required indicates how many NFTs are needed to obtain this flag.
     total_price is calculated as price * nfts_required.
+
+    DATA TYPE RULES (from overview/rule.md):
+    - nfts_required: int (read from database, but FRONTEND should read from CONTRACT)
+    - price: str with 8 decimals ("0.05000000") for API consistency
+    - category: FlagCategory enum (lowercase string values)
+    - status: NFTStatus enum (lowercase string values)
     """
     id: int
     municipality_id: int
     name: str
     location_type: str
     category: FlagCategory
-    nfts_required: int = 1  # Number of NFTs required (1 = single, 3 = grouped)
+    nfts_required: int  # Number of NFTs required - NO DEFAULT to prevent bug
     image_ipfs_hash: Optional[str]
     metadata_ipfs_hash: Optional[str]
     metadata_hash: Optional[str] = None  # SHA-256 hash for integrity verification
     token_id: Optional[int]
-    price: Decimal  # Price per NFT
+    price: str  # Price per NFT as string with 8 decimals ("0.05000000")
     first_nft_status: NFTStatus
     second_nft_status: NFTStatus
     is_pair_complete: bool
     created_at: datetime
     interest_count: Optional[int] = 0
+
+    @field_validator("price", mode="before")
+    @classmethod
+    def format_price(cls, v):
+        """Format price as string with 8 decimals for API consistency."""
+        if v is None:
+            return "0.00000000"
+        # Convert Decimal/float to string with 8 decimal places
+        return f"{float(v):.8f}"
 
 
 class FlagDetailResponse(FlagResponse):
@@ -572,6 +587,21 @@ class ErrorResponse(BaseModel):
     """Error response."""
     detail: str
     success: bool = False
+
+
+class ImagePreviewItem(BaseModel):
+    """Single image in preview response."""
+    url: str
+    thumbnail: str
+    title: str
+    source: str
+
+
+class ImagePreviewResponse(BaseModel):
+    """Response with preview images from SerpAPI."""
+    message: str
+    success: bool = True
+    images: List[ImagePreviewItem] = []
 
 
 # Update forward references

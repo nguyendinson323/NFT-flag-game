@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { createNFTFromCoordinates, checkStreetView } from '../../store/slices/adminSlice';
 import config from '../../config';
 
-const GenerateNFTTab = ({ municipalities, dispatch, nftGenerationResult, nftGenerating, streetViewAvailable }) => {
+const GenerateNFTTab = ({ municipalities, dispatch, nftGenerationResult, nftGenerating, streetViewAvailable, previewImages = [] }) => {
   const [formData, setFormData] = useState({
     latitude: '',
     longitude: '',
@@ -197,8 +197,42 @@ const GenerateNFTTab = ({ municipalities, dispatch, nftGenerationResult, nftGene
         {streetViewAvailable !== null && (
           <div className={`mb-4 p-3 rounded-[3px] ${streetViewAvailable ? 'bg-green-600/20 text-green-400' : 'bg-red-600/20 text-red-400'}`}>
             {streetViewAvailable
-              ? 'Street View imagery is available at these coordinates.'
-              : 'No Street View imagery available. Try different coordinates.'}
+              ? `Found ${previewImages.length} image(s) at these coordinates.`
+              : 'No images found. Try different coordinates or search query.'}
+          </div>
+        )}
+
+        {/* Preview Images Grid */}
+        {previewImages.length > 0 && (
+          <div className="mb-6">
+            <h4 className="text-white font-medium mb-3">Preview Images from Search:</h4>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+              {previewImages.map((img, index) => (
+                <div key={index} className="bg-dark-darker rounded-[3px] overflow-hidden">
+                  <a href={img.url || img.thumbnail} target="_blank" rel="noopener noreferrer">
+                    <img
+                      src={img.thumbnail || img.url}
+                      alt={img.title || `Preview ${index + 1}`}
+                      className="w-full h-24 object-cover hover:opacity-80 transition-opacity"
+                      onError={(e) => {
+                        e.target.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect fill="%23333" width="100" height="100"/><text fill="%23666" x="50%" y="50%" text-anchor="middle" dy=".3em">No Image</text></svg>';
+                      }}
+                    />
+                  </a>
+                  <div className="p-2">
+                    <p className="text-gray-400 text-xs truncate" title={img.title}>
+                      {img.title || 'Untitled'}
+                    </p>
+                    <p className="text-gray-500 text-xs truncate" title={img.source}>
+                      {img.source || 'Unknown source'}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="text-gray-500 text-xs mt-2">
+              Click on an image to view full size. These are reference images from web search.
+            </p>
           </div>
         )}
 

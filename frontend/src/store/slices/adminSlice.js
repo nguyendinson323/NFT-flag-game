@@ -473,6 +473,7 @@ const initialState = {
   nftGenerationResult: null,
   nftGenerating: false,
   streetViewAvailable: null,
+  previewImages: [], // Images from SerpAPI for preview
 
   // UI states
   loading: false,
@@ -516,6 +517,7 @@ const adminSlice = createSlice({
     clearNftGenerationResult: (state) => {
       state.nftGenerationResult = null;
       state.streetViewAvailable = null;
+      state.previewImages = [];
     },
     setSelectedCountryId: (state, action) => {
       state.selectedCountryId = action.payload;
@@ -857,12 +859,15 @@ const adminSlice = createSlice({
       })
       .addCase(checkStreetView.pending, (state) => {
         state.streetViewAvailable = null;
+        state.previewImages = [];
       })
-      .addCase(checkStreetView.fulfilled, (state) => {
+      .addCase(checkStreetView.fulfilled, (state, action) => {
         state.streetViewAvailable = true;
+        state.previewImages = action.payload.images || [];
       })
       .addCase(checkStreetView.rejected, (state) => {
         state.streetViewAvailable = false;
+        state.previewImages = [];
       });
   },
 });
@@ -921,3 +926,4 @@ export const selectDemoOwnershipResult = (state) => state.admin.demoOwnershipRes
 export const selectNftGenerationResult = (state) => state.admin.nftGenerationResult;
 export const selectNftGenerating = (state) => state.admin.nftGenerating;
 export const selectStreetViewAvailable = (state) => state.admin.streetViewAvailable;
+export const selectPreviewImages = (state) => state.admin.previewImages;

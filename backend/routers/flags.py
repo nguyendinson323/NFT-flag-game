@@ -151,8 +151,10 @@ def get_flag(
         name=flag.name,
         location_type=flag.location_type,
         category=flag.category,
+        nfts_required=flag.nfts_required,  # CRITICAL: Include nfts_required from database
         image_ipfs_hash=flag.image_ipfs_hash,
         metadata_ipfs_hash=flag.metadata_ipfs_hash,
+        metadata_hash=flag.metadata_hash,  # Include metadata_hash for integrity verification
         token_id=flag.token_id,
         price=flag.price,
         first_nft_status=flag.first_nft_status,
