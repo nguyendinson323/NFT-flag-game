@@ -3,6 +3,7 @@
  */
 import { useState } from 'react';
 import { createNFTFromCoordinates, checkStreetView } from '../../store/slices/adminSlice';
+import { registerFlagSimple, isFlagRegistered, connectWallet, getCurrentAddress } from '../../services/web3';
 import config from '../../config';
 
 const GenerateNFTTab = ({ municipalities, dispatch, nftGenerationResult, nftGenerating, streetViewAvailable, previewImages = [] }) => {
@@ -284,79 +285,162 @@ const GenerateNFTTab = ({ municipalities, dispatch, nftGenerationResult, nftGene
   );
 };
 
-const GenerationResult = ({ result }) => (
-  <div className="card p-6" data-animate="zoom-in" data-duration="normal">
-    <h3 className="text-xl font-bold text-white mb-4">
-      {result.success ? 'NFT Generated Successfully!' : 'Generation Failed'}
-    </h3>
+const GenerationResult = ({ result }) => {
+  const [registering, setRegistering] = useState(false);
+  const [registered, setRegistered] = useState(false);
+  const [registerError, setRegisterError] = useState(null);
+  const [txHash, setTxHash] = useState(null);
 
-    {result.success ? (
-      <div className="space-y-4">
-        <div className="grid md:grid-cols-2 gap-4">
-          <div className="bg-dark-darker rounded-[3px] p-4">
-            <span className="text-gray-500 text-sm block">Flag ID</span>
-            <span className="text-white font-medium">{result.flag_id}</span>
+  // Category mapping: standard=0, plus=1, premium=2
+  const categoryMap = { standard: 0, plus: 1, premium: 2 };
+
+  const handleRegisterOnBlockchain = async () => {
+    setRegistering(true);
+    setRegisterError(null);
+
+    try {
+      // Connect wallet first
+      const address = await getCurrentAddress();
+      if (!address) {
+        await connectWallet();
+      }
+
+      // Check if already registered
+      const isRegistered = await isFlagRegistered(result.flag_id);
+      if (isRegistered) {
+        setRegistered(true);
+        setRegisterError('Flag is already registered on the blockchain!');
+        return;
+      }
+
+      // Get category from result or default to standard
+      const category = categoryMap[result.category?.toLowerCase()] ?? 0;
+
+      // Default price based on category (in MATIC)
+      const prices = { 0: '0.01', 1: '0.05', 2: '0.1' };
+      const price = prices[category];
+
+      const response = await registerFlagSimple(result.flag_id, category, price);
+      setTxHash(response.transactionHash);
+      setRegistered(true);
+    } catch (error) {
+      console.error('Error registering flag:', error);
+      setRegisterError(error.message || 'Failed to register flag on blockchain');
+    } finally {
+      setRegistering(false);
+    }
+  };
+
+  return (
+    <div className="card p-6" data-animate="zoom-in" data-duration="normal">
+      <h3 className="text-xl font-bold text-white mb-4">
+        {result.success ? 'NFT Generated Successfully!' : 'Generation Failed'}
+      </h3>
+
+      {result.success ? (
+        <div className="space-y-4">
+          <div className="grid md:grid-cols-2 gap-4">
+            <div className="bg-dark-darker rounded-[3px] p-4">
+              <span className="text-gray-500 text-sm block">Flag ID</span>
+              <span className="text-white font-medium">{result.flag_id}</span>
+            </div>
+            <div className="bg-dark-darker rounded-[3px] p-4">
+              <span className="text-gray-500 text-sm block">Flag Name</span>
+              <span className="text-white font-medium">{result.flag_name}</span>
+            </div>
+            <div className="bg-dark-darker rounded-[3px] p-4">
+              <span className="text-gray-500 text-sm block">Coordinates</span>
+              <span className="text-white font-medium">{result.coordinates}</span>
+            </div>
+            <div className="bg-dark-darker rounded-[3px] p-4">
+              <span className="text-gray-500 text-sm block">Metadata Hash (SHA-256)</span>
+              <span className="text-primary font-mono text-xs break-all">{result.metadata_hash}</span>
+            </div>
           </div>
+
           <div className="bg-dark-darker rounded-[3px] p-4">
-            <span className="text-gray-500 text-sm block">Flag Name</span>
-            <span className="text-white font-medium">{result.flag_name}</span>
+            <span className="text-gray-500 text-sm block mb-2">Image IPFS Hash</span>
+            <div className="flex items-center gap-2">
+              <span className="text-primary font-mono text-sm break-all">{result.image_ipfs_hash}</span>
+              <a
+                href={`${config.ipfsGateway}/${result.image_ipfs_hash}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-secondary text-xs py-1 px-2"
+              >
+                View Image
+              </a>
+            </div>
           </div>
+
           <div className="bg-dark-darker rounded-[3px] p-4">
-            <span className="text-gray-500 text-sm block">Coordinates</span>
-            <span className="text-white font-medium">{result.coordinates}</span>
+            <span className="text-gray-500 text-sm block mb-2">Metadata IPFS Hash</span>
+            <div className="flex items-center gap-2">
+              <span className="text-primary font-mono text-sm break-all">{result.metadata_ipfs_hash}</span>
+              <a
+                href={`${config.ipfsGateway}/${result.metadata_ipfs_hash}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-secondary text-xs py-1 px-2"
+              >
+                View Metadata
+              </a>
+            </div>
           </div>
-          <div className="bg-dark-darker rounded-[3px] p-4">
-            <span className="text-gray-500 text-sm block">Metadata Hash (SHA-256)</span>
-            <span className="text-primary font-mono text-xs break-all">{result.metadata_hash}</span>
+
+          <p className="text-green-400 text-sm">{result.message}</p>
+
+          {/* Blockchain Registration Section */}
+          <div className="bg-yellow-600/20 border border-yellow-600/50 rounded-[3px] p-4">
+            <h4 className="text-yellow-400 font-medium mb-2">Step 2: Register on Blockchain</h4>
+            <p className="text-gray-400 text-sm mb-3">
+              The flag has been created in the database. To enable purchases, you must register it on the blockchain.
+            </p>
+
+            {registered ? (
+              <div className="bg-green-600/20 border border-green-600/50 rounded-[3px] p-3">
+                <p className="text-green-400 font-medium">Flag registered on blockchain!</p>
+                {txHash && (
+                  <a
+                    href={`${config.networkConfig.blockExplorerUrls[0]}/tx/${txHash}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary text-sm hover:underline"
+                  >
+                    View Transaction
+                  </a>
+                )}
+              </div>
+            ) : (
+              <button
+                onClick={handleRegisterOnBlockchain}
+                disabled={registering}
+                className="btn btn-primary"
+              >
+                {registering ? 'Registering...' : 'Register on Blockchain'}
+              </button>
+            )}
+
+            {registerError && (
+              <p className="text-red-400 text-sm mt-2">{registerError}</p>
+            )}
           </div>
+
+          <button
+            onClick={() => window.location.href = `/flags/${result.flag_id}`}
+            className="btn btn-secondary"
+          >
+            View Flag Page
+          </button>
         </div>
-
-        <div className="bg-dark-darker rounded-[3px] p-4">
-          <span className="text-gray-500 text-sm block mb-2">Image IPFS Hash</span>
-          <div className="flex items-center gap-2">
-            <span className="text-primary font-mono text-sm break-all">{result.image_ipfs_hash}</span>
-            <a
-              href={`${config.ipfsGateway}/${result.image_ipfs_hash}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-secondary text-xs py-1 px-2"
-            >
-              View Image
-            </a>
-          </div>
+      ) : (
+        <div className="text-red-400">
+          <p>{result.message || 'An error occurred during NFT generation.'}</p>
         </div>
-
-        <div className="bg-dark-darker rounded-[3px] p-4">
-          <span className="text-gray-500 text-sm block mb-2">Metadata IPFS Hash</span>
-          <div className="flex items-center gap-2">
-            <span className="text-primary font-mono text-sm break-all">{result.metadata_ipfs_hash}</span>
-            <a
-              href={`${config.ipfsGateway}/${result.metadata_ipfs_hash}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-secondary text-xs py-1 px-2"
-            >
-              View Metadata
-            </a>
-          </div>
-        </div>
-
-        <p className="text-green-400 text-sm">{result.message}</p>
-
-        <button
-          onClick={() => window.location.href = `/flags/${result.flag_id}`}
-          className="btn btn-primary"
-        >
-          View Flag Page
-        </button>
-      </div>
-    ) : (
-      <div className="text-red-400">
-        <p>{result.message || 'An error occurred during NFT generation.'}</p>
-      </div>
-    )}
-  </div>
-);
+      )}
+    </div>
+  );
+};
 
 const PipelineInfo = () => (
   <div className="card p-6" data-animate="fade-up" data-duration="normal">

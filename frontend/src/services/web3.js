@@ -558,6 +558,74 @@ export const getTokenURI = async (tokenId) => {
   return await contract.tokenURI(tokenId);
 };
 
+/**
+ * Get the contract owner address
+ */
+export const getContractOwner = async () => {
+  try {
+    const contract = await getContract();
+    return await contract.owner();
+  } catch (error) {
+    console.error('Error getting contract owner:', error);
+    return null;
+  }
+};
+
+/**
+ * Check if a flag is registered on the blockchain
+ */
+export const isFlagRegistered = async (flagId) => {
+  try {
+    const contract = await getContract();
+    return await contract.flagExists(flagId);
+  } catch (error) {
+    console.error(`Error checking if flag ${flagId} is registered:`, error);
+    return false;
+  }
+};
+
+/**
+ * Register a flag on the blockchain (admin only)
+ * @param {number} flagId - Database flag ID
+ * @param {number} category - 0=Standard, 1=Plus, 2=Premium
+ * @param {string} price - Price in MATIC (e.g., "0.05")
+ */
+export const registerFlagSimple = async (flagId, category, price) => {
+  try {
+    const contract = await getContractWithSigner();
+
+    // Convert price to wei
+    const priceWei = ethers.parseEther(price.toString());
+
+    console.log(`Registering flag ${flagId} with category ${category} and price ${price} MATIC`);
+
+    const tx = await contract.registerFlagSimple(flagId, category, priceWei);
+    const receipt = await tx.wait();
+
+    return {
+      transactionHash: receipt.hash,
+      success: true,
+    };
+  } catch (error) {
+    console.error('Error registering flag:', error);
+
+    if (error.message?.includes('Wrong network')) {
+      throw new Error('Please switch to Polygon Amoy Testnet in your wallet');
+    }
+    if (error.message?.includes('user rejected')) {
+      throw new Error('Transaction was rejected');
+    }
+    if (error.message?.includes('FlagAlreadyRegistered')) {
+      throw new Error('This flag is already registered on the blockchain');
+    }
+    if (error.message?.includes('Ownable')) {
+      throw new Error('Only the contract owner can register flags');
+    }
+
+    throw error;
+  }
+};
+
 export default {
   WalletType,
   getAvailableWallets,
@@ -583,4 +651,7 @@ export default {
   getTotalSupply,
   getTokensOfOwner,
   getTokenURI,
+  isFlagRegistered,
+  registerFlagSimple,
+  getContractOwner,
 };
