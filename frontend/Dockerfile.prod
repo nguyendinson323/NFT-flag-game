@@ -1,0 +1,77 @@
+# Municipal Flag NFT Frontend - Production Dockerfile
+# =============================================================================
+# Multi-stage build for optimized production image
+# =============================================================================
+
+# Stage 1: Build
+FROM node:20-alpine AS builder
+
+WORKDIR /app
+
+# Copy package files
+COPY package*.json ./
+
+# Install dependencies
+RUN npm ci --only=production=false
+
+# Copy source code
+COPY . .
+
+# Build arguments for Vite environment variables
+ARG VITE_API_URL
+ARG VITE_CONTRACT_ADDRESS
+ARG VITE_CHAIN_ID=80002
+ARG VITE_CHAIN_NAME="Polygon Amoy Testnet"
+ARG VITE_RPC_URL=https://rpc-amoy.polygon.technology
+ARG VITE_BLOCK_EXPLORER=https://amoy.polygonscan.com
+ARG VITE_IPFS_GATEWAY=https://ipfs.io/ipfs
+ARG VITE_PRICE_STANDARD=0.01
+ARG VITE_PRICE_PLUS=0.02
+ARG VITE_PRICE_PREMIUM=0.05
+
+# Set environment variables for build
+ENV VITE_API_URL=$VITE_API_URL
+ENV VITE_CONTRACT_ADDRESS=$VITE_CONTRACT_ADDRESS
+ENV VITE_CHAIN_ID=$VITE_CHAIN_ID
+ENV VITE_CHAIN_NAME=$VITE_CHAIN_NAME
+ENV VITE_RPC_URL=$VITE_RPC_URL
+ENV VITE_BLOCK_EXPLORER=$VITE_BLOCK_EXPLORER
+ENV VITE_IPFS_GATEWAY=$VITE_IPFS_GATEWAY
+ENV VITE_PRICE_STANDARD=$VITE_PRICE_STANDARD
+ENV VITE_PRICE_PLUS=$VITE_PRICE_PLUS
+ENV VITE_PRICE_PREMIUM=$VITE_PRICE_PREMIUM
+
+# Build the app
+RUN npm run build
+
+# Stage 2: Production
+FROM node:20-alpine AS production
+
+WORKDIR /app
+
+# Copy package files for production dependencies
+COPY package*.json ./
+
+# Install only production dependencies
+RUN npm ci --only=production
+
+# Copy built files from builder stage
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/server.js ./
+
+# Create non-root user for security
+RUN addgroup -g 1001 -S nodejs && \
+    adduser -S nodejs -u 1001 -G nodejs && \
+    chown -R nodejs:nodejs /app
+
+USER nodejs
+
+# Expose port
+EXPOSE 3000
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD wget --no-verbose --tries=1 --spider http://localhost:3000/health || exit 1
+
+# Start server
+CMD ["node", "server.js"]
